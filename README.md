@@ -8,7 +8,7 @@ STIMMY (also called ZoneGuard in the wiring guide) is a dual-zone IoT security a
 2. Choose **Code → Download ZIP**, or open [the Windows project download](https://github.com/Pronaaf2k/STIMMY-CCC2-Lab/archive/refs/heads/main.zip). Extract the entire ZIP to a writable folder such as `C:\Users\YourName\Documents\STIMMY-CCC2-Lab`. The `Windows-Installer.url` shortcut opens the same download page.
 3. Double-click `index.html` to read the offline build guide and try the simulator. No installation or connected boards are necessary for this.
 4. To prepare both boards' development tools, double-click `Install-STIMMY.cmd` in the extracted folder. It calls the Windows PowerShell setup script to install Python/PlatformIO as needed, build the two firmwares, and prepare the STM32 programmer. The initial setup requires internet access. Accept the Windows prompts if you choose to install a missing dependency.
-5. Install the appropriate USB drivers, follow the wiring guide, then flash the boards using the commands below. The installer prepares builds without uploading to a connected board.
+5. If the ST-LINK V2 driver is needed, right-click **Install-STLINK.cmd**, select **Run as administrator**, and follow the prompts. The signed driver ZIP is included in `drivers/stsw-link009.zip`. Install the ESP32's USB driver if needed, follow the wiring guide, then flash the boards using the commands below. The installer prepares builds without uploading to a connected board.
 
 For a development checkout, install [Git for Windows](https://git-scm.com/download/win) and open PowerShell:
 
@@ -41,7 +41,15 @@ The one-click installer above prepares both boards. For the STM32 toolchain alon
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\setup.ps1
 ```
 
-The script installs a supported Python interpreter if necessary, then installs PlatformIO, ARM GCC, STM32Cube HAL, and other dependencies in `.tools`. The first build needs internet access. Install the official [STSW-LINK009 Windows driver](https://www.st.com/en/development-tools/stsw-link009.html) before connecting the ST-LINK programmer.
+The script installs a supported Python interpreter if necessary, then installs PlatformIO, ARM GCC, STM32Cube HAL, and other dependencies in `.tools`. The first build needs internet access.
+
+The GitHub project ZIP includes the original signed [STSW-LINK009 Windows driver](https://www.st.com/en/development-tools/stsw-link009.html) at `drivers/stsw-link009.zip`. Before connecting the ST-LINK programmer, right-click `Install-STLINK.cmd` and select **Run as administrator**. Alternatively, from an Administrator PowerShell in the project folder, run:
+
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\setup.ps1 -Action Driver
+```
+
+The driver install uses the bundled ZIP and Windows `pnputil`. A separate download is unnecessary. To install a different official driver package, supply its ZIP with `-DriverZip`.
 
 If the ESP32 does not appear as a COM port in Device Manager, try a USB data cable and install the driver for the board's actual USB-to-serial chip, such as [CH340/CH341](https://www.wch-ic.com/downloads/CH341SER_EXE.html) or [CP210x](https://www.silabs.com/developer-tools/usb-to-uart-bridge-vcp-drivers).
 

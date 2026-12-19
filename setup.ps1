@@ -85,9 +85,14 @@ function Initialize-Toolchain {
 
 function Install-STDriver {
     if (!$DriverZip) {
-        Start-Process $driverUrl
-        Write-Host 'Download the official STSW-LINK009 ZIP, then rerun -Action Driver -DriverZip with its path from an Administrator PowerShell.'
-        return
+        $bundledDriverZip = Join-Path $project 'drivers\stsw-link009.zip'
+        if (Test-Path -LiteralPath $bundledDriverZip -PathType Leaf) {
+            $DriverZip = $bundledDriverZip
+        } else {
+            Start-Process $driverUrl
+            Write-Host 'Download the official STSW-LINK009 ZIP, then rerun -Action Driver -DriverZip with its path from an Administrator PowerShell.'
+            return
+        }
     }
     $identity = [Security.Principal.WindowsIdentity]::GetCurrent()
     $principal = [Security.Principal.WindowsPrincipal]::new($identity)
@@ -185,7 +190,8 @@ try {
         Write-Host 'Upload complete. Press RESET on the Blue Pill if necessary.' -ForegroundColor Green
     } elseif ($Action -eq 'Setup') {
         Write-Host 'Setup complete. Install the official ST-LINK driver before connecting the programmer if Windows does not already have it.' -ForegroundColor Green
-        Write-Host "Driver: $driverUrl"
+        Write-Host 'The driver is included in drivers\stsw-link009.zip. Right-click Install-STLINK.cmd and select Run as administrator.'
+        Write-Host "Official driver source: $driverUrl"
         Write-Host 'Next: follow index.html, then rerun this script with -Action Flash.'
     }
 } finally { Pop-Location }

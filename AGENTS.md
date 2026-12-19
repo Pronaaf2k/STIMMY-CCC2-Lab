@@ -21,6 +21,7 @@ The STM32 firmware owns all sensor measurements, thresholds, alarms, and keypad/
 | `iot-wiring.html`, `breadboard-map.*`, `wiring-map.*` | Wiring and hardware connection references |
 | `firmware/` | Supplied STM32 HEX/BIN, OLED diagnostic HEX and complete ESP32 flash image |
 | `setup.ps1`, `Install-STIMMY.cmd` | Windows provisioning, builds and uploads |
+| `Install-STLINK.cmd`, `drivers/stsw-link009.zip` | Bundled signed Windows ST-LINK V2 driver installer |
 | `Windows-Installer.url` | Opens the GitHub project ZIP download |
 
 ## Implemented functionality
@@ -55,6 +56,7 @@ From PowerShell in the repository root, use `powershell.exe -NoProfile -Executio
 | Build STM32 | `-Action Build` |
 | Build ESP32 and merged flash image | `-Action BuildESP32` |
 | Check toolchain and ST-LINK | `-Action Doctor` |
+| Install included ST-LINK driver (Administrator PowerShell) | `-Action Driver` |
 | Flash STM32 via ST-LINK | `-Action Flash` |
 | Flash supplied STM32 HEX | `-Action FlashHex` |
 | Flash ESP32 via USB | `-Action FlashESP32 -EspPort COM5` (substitute the actual port) |

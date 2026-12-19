@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#132c2e">
+  <title>STIMMY — Live monitor</title>
+  <link rel="stylesheet" href="style.css">
+  <script src="app.js" defer></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="top-inner">
+      <a class="brand" href="#top" aria-label="STIMMY monitor home"><span class="brand-symbol"><i></i><i></i><b></b></span><span>STIMMY<small>Dual-zone monitor</small></span></a>
+      <nav aria-label="Dashboard sections"><a href="#zones">Zones</a><a href="#environment">Environment</a><a href="#activity">Activity</a></nav>
+      <div class="top-actions"><span class="connection" id="connection"><span></span> Connecting</span><button type="button" class="sound-button" id="sound" aria-pressed="false">Sound off</button></div>
+    </div>
+  </header>
+
+  <main id="top">
+    <div class="heading"><div><h1>Live overview<span>.</span></h1><p>Security, movement and environmental readings from your STM32.</p></div><div class="last-update"><span>STM32 uptime</span><strong id="uptime">—</strong></div></div>
+    <section class="alarm-band waiting" id="alarm-band" aria-live="polite"><div class="alarm-symbol" id="alarm-symbol">·</div><div><strong id="alarm-title">Waiting for STM32</strong><p id="alarm-detail">Connect the UART link to receive sensor readings.</p></div><span class="alarm-tag" id="alarm-tag">OFFLINE</span></section>
+
+    <section aria-labelledby="profiles-heading"><div class="section-heading"><h2 id="profiles-heading">Monitoring modes</h2><p id="profile-active">Current mode: —</p></div>
+      <div class="profiles-grid">
+        <button class="profile-card" data-profile="1" disabled><strong>Perimeter security</strong><small>25 cm · two armed zones</small></button>
+        <button class="profile-card" data-profile="2" disabled><strong>Parking assistant</strong><small>40 cm · two clearance alerts</small></button>
+        <button class="profile-card" data-profile="3" disabled><strong>Desk posture</strong><small>Zone A · 40 cm warning</small></button>
+        <button class="profile-card" data-profile="4" disabled><strong>Doorway traffic</strong><small>60 cm · entry and exit counter</small></button>
+        <button class="profile-card" data-profile="5" disabled><strong>Storage occupancy</strong><small>20 cm · presence and activity</small></button>
+        <button class="profile-card" data-profile="6" disabled><strong>Climate monitor</strong><small>Temperature and humidity alerts</small></button>
+        <button class="profile-card" data-profile="7" disabled><strong>Range / level gauge</strong><small>Unarmed measurements and calibration</small></button>
+      </div><p class="mode-note">A mode applies its starting zone settings on the STM32. Adjust thresholds afterward to suit your placement.</p>
+    </section>
+
+    <section id="zones" aria-labelledby="zone-heading"><div class="section-heading"><h2 id="zone-heading">Detection zones</h2><p id="control-feedback" aria-live="polite">Controls follow the connected STM32.</p></div>
+      <div class="zones-grid">
+        <article class="zone-card zone-a" data-zone="A"><div class="zone-heading"><div class="zone-name"><span class="zone-letter">A</span><div><h3>Zone A</h3><p>Entrance / first beam</p></div></div><button class="arm-button" id="armed-A" type="button" disabled aria-pressed="false">Arm zone</button></div>
+          <div class="zone-reading"><div><span class="reading-label">Distance</span><div class="reading"><strong id="distance-A">—</strong><span>cm</span></div></div><span class="zone-status" id="status-A">Offline</span></div>
+          <div class="range-track" aria-hidden="true"><span class="range-level" id="range-A"></span><span class="range-marker" id="marker-A"></span></div><div class="range-labels"><span>0 cm</span><span>400 cm</span></div>
+          <div class="zone-detail"><div><span>Movement</span><strong id="motion-A">—</strong></div><div><span>Range change</span><strong id="speed-A">—</strong></div></div>
+          <div class="zone-stats"><div><span>Nearest</span><strong id="min-A">—</strong></div><div><span>Near events</span><strong id="hits-A">—</strong></div><div><span>Time near</span><strong id="near-time-A">—</strong></div></div>
+          <form class="threshold-form" data-zone="A"><label for="threshold-A">Alarm distance <small id="limit-A">—</small></label><div class="input-row"><div class="number-input"><input type="number" id="threshold-A" min="5" max="200" value="25" required disabled><span>cm</span></div><button type="submit" disabled>Apply</button></div></form>
+        </article>
+        <article class="zone-card zone-b" data-zone="B"><div class="zone-heading"><div class="zone-name"><span class="zone-letter">B</span><div><h3>Zone B</h3><p>Storage / second beam</p></div></div><button class="arm-button" id="armed-B" type="button" disabled aria-pressed="false">Arm zone</button></div>
+          <div class="zone-reading"><div><span class="reading-label">Distance</span><div class="reading"><strong id="distance-B">—</strong><span>cm</span></div></div><span class="zone-status" id="status-B">Offline</span></div>
+          <div class="range-track" aria-hidden="true"><span class="range-level" id="range-B"></span><span class="range-marker" id="marker-B"></span></div><div class="range-labels"><span>0 cm</span><span>400 cm</span></div>
+          <div class="zone-detail"><div><span>Movement</span><strong id="motion-B">—</strong></div><div><span>Range change</span><strong id="speed-B">—</strong></div></div>
+          <div class="zone-stats"><div><span>Nearest</span><strong id="min-B">—</strong></div><div><span>Near events</span><strong id="hits-B">—</strong></div><div><span>Time near</span><strong id="near-time-B">—</strong></div></div>
+          <form class="threshold-form" data-zone="B"><label for="threshold-B">Alarm distance <small id="limit-B">—</small></label><div class="input-row"><div class="number-input"><input type="number" id="threshold-B" min="5" max="200" value="25" required disabled><span>cm</span></div><button type="submit" disabled>Apply</button></div></form>
+        </article>
+      </div>
+    </section>
+
+    <section id="environment" aria-labelledby="env-heading"><div class="section-heading"><h2 id="env-heading">Environment</h2><p>Shared DHT11 climate readings</p></div>
+      <div class="environment-grid">
+        <article class="metric"><span>Temperature</span><div><strong id="temperature">—</strong><small>°C</small></div><div class="metric-note" id="temperature-note">Awaiting data</div></article>
+        <article class="metric"><span>Relative humidity</span><div><strong id="humidity">—</strong><small>%</small></div><div class="metric-note" id="humidity-note">Awaiting data</div></article>
+        <article class="metric"><span>Estimated dew point</span><div><strong id="dew-point">—</strong><small>°C</small></div><div class="metric-note">Calculated from temperature and RH</div></article>
+        <article class="metric climate-metric"><span>Climate alert</span><div><strong id="climate-status">—</strong></div><div class="metric-note" id="climate-note">Configurable upper limits</div></article>
+      </div>
+      <article class="panel extra-panel"><div class="panel-heading"><div><h3>Environmental limits</h3><p>Alerts run locally on the STM32, even when your phone disconnects.</p></div><button class="secondary" id="climate-arm" type="button" disabled>Enable alerts</button></div>
+        <div class="settings-grid"><form class="threshold-form climate-form" data-action="tempLimit"><label for="temp-limit">Maximum temperature <small id="temp-current">—</small></label><div class="input-row"><div class="number-input"><input id="temp-limit" type="number" min="10" max="60" value="32" required disabled><span>°C</span></div><button type="submit" disabled>Apply</button></div></form>
+        <form class="threshold-form climate-form" data-action="humLimit"><label for="hum-limit">Maximum humidity <small id="hum-current">—</small></label><div class="input-row"><div class="number-input"><input id="hum-limit" type="number" min="20" max="100" value="75" required disabled><span>%</span></div><button type="submit" disabled>Apply</button></div></form></div>
+      </article>
+    </section>
+
+    <section aria-labelledby="gauge-heading"><div class="section-heading"><h2 id="gauge-heading">Calibrated level gauge</h2><p>Fill level, object height or travel progress</p></div><article class="panel gauge-panel"><div class="gauge-result"><div><span class="reading-label">Estimated progress</span><div class="reading"><strong id="gauge-percent">—</strong><span>%</span></div><p id="gauge-info">Choose references and a sensor.</p></div><div class="gauge-meter" aria-hidden="true"><span id="gauge-bar"></span></div></div><div class="gauge-settings"><label>Sensor <select id="gauge-zone"><option value="0">Zone A</option><option value="1">Zone B</option></select></label><label>Empty / start (cm)<input id="gauge-empty" type="number" min="2" max="400" value="100"></label><label>Full / end (cm)<input id="gauge-full" type="number" min="2" max="400" value="10"></label></div><p class="mode-note">Measure the distance at each reference point before using this estimate. For a level or height, mount the sonar above the target.</p></article></section>
+
+    <section aria-labelledby="history-heading"><div class="section-heading"><h2 id="history-heading">Live history</h2><div class="history-actions"><label for="range-select">Window</label><select id="range-select"><option value="60">1 minute</option><option value="240" selected>4 minutes</option></select><button class="secondary" id="export" type="button" disabled>Export CSV</button></div></div>
+      <div class="charts-grid"><article class="chart-card distance-chart"><div class="chart-heading"><h3>Distance over time</h3><div class="legend"><span><i class="a-color"></i>Zone A</span><span><i class="b-color"></i>Zone B</span></div></div><canvas id="chart-distance" role="img" aria-label="Line chart of recent Zone A and Zone B distances"></canvas><p class="chart-empty" id="empty-distance">Waiting for valid sonar readings.</p></article>
+        <article class="chart-card"><div class="chart-heading"><h3>Temperature</h3><span class="chart-unit">°C</span></div><canvas id="chart-temperature" role="img" aria-label="Line chart of recent temperatures"></canvas><p class="chart-empty" id="empty-temperature">Waiting for climate readings.</p></article>
+        <article class="chart-card"><div class="chart-heading"><h3>Humidity</h3><span class="chart-unit">% RH</span></div><canvas id="chart-humidity" role="img" aria-label="Line chart of recent relative humidity"></canvas><p class="chart-empty" id="empty-humidity">Waiting for climate readings.</p></article></div>
+    </section>
+
+    <div class="bottom-grid" id="activity">
+      <section class="passage panel" aria-labelledby="passage-heading"><div class="panel-heading"><div><h2 id="passage-heading">Doorway counter</h2><p>Direction from two sequential sensors</p></div><button class="secondary" id="count-mode" aria-pressed="false" type="button" disabled>Enable</button></div>
+        <div class="beam-plan" aria-label="A to B counts entry, B to A counts exit"><span class="beam-label zone-a-text">A</span><div class="beam-lines"><span>Entry →</span><span>← Exit</span></div><span class="beam-label zone-b-text">B</span></div>
+        <div class="count-grid"><div><span>Entries</span><strong id="entries">—</strong></div><div><span>Exits</span><strong id="exits">—</strong></div><div><span>Estimated inside</span><strong id="inside">—</strong></div></div>
+        <p class="count-help" id="count-help">Use paired-beam mode only when both sonars are arranged along one doorway. Test with one person at a time and a detectable background.</p><button class="secondary reset-button" type="button" id="reset-counts" disabled>Reset session counts</button>
+      </section>
+      <section class="panel events" aria-labelledby="activity-heading"><div class="panel-heading"><div><h2 id="activity-heading">Activity log</h2><p>Alarm events, motion, commands and passages</p></div><button class="secondary" id="reset-stats" type="button" disabled>Reset stats</button></div><div class="event-list" id="event-list"><p class="empty-events">Events will appear here when the STM32 connects.</p></div></section>
+    </div>
+    <footer><span>STIMMY · CSE331L · Group 1</span><span>STM32 sensor controller / ESP32 local Wi-Fi dashboard</span></footer>
+  </main>
+</body>
+</html>

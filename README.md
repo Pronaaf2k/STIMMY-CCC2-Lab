@@ -1,0 +1,101 @@
+# STIMMY — CCC2 Lab
+
+STIMMY (also called ZoneGuard in the wiring guide) is a dual-zone IoT security and environmental monitoring system for the hardware lab. It uses an STM32 Blue Pill to read sensors and operate the OLEDs and keypads, and an ESP32 to serve a live Wi-Fi dashboard to a laptop or phone.
+
+## Get the project on another Windows laptop
+
+1. Sign in to the GitHub account that has access to [STIMMY-CCC2-Lab](https://github.com/Pronaaf2k/STIMMY-CCC2-Lab).
+2. Choose **Code → Download ZIP**, or open [the Windows project download](https://github.com/Pronaaf2k/STIMMY-CCC2-Lab/archive/refs/heads/main.zip). Extract the entire ZIP to a writable folder such as `C:\Users\YourName\Documents\STIMMY-CCC2-Lab`. The `Windows-Installer.url` shortcut opens the same download page.
+3. Double-click `index.html` to read the offline build guide and try the simulator. No installation or connected boards are necessary for this.
+4. To prepare both boards' development tools, double-click `Install-STIMMY.cmd` in the extracted folder. It calls the Windows PowerShell setup script to install Python/PlatformIO as needed, build the two firmwares, and prepare the STM32 programmer. The initial setup requires internet access. Accept the Windows prompts if you choose to install a missing dependency.
+5. Install the appropriate USB drivers, follow the wiring guide, then flash the boards using the commands below. The installer prepares builds without uploading to a connected board.
+
+For a development checkout, install [Git for Windows](https://git-scm.com/download/win) and open PowerShell:
+
+```powershell
+git clone https://github.com/Pronaaf2k/STIMMY-CCC2-Lab.git
+cd STIMMY-CCC2-Lab
+.\Install-STIMMY.cmd
+```
+
+Sign in through Git Credential Manager if prompted. On an existing checkout, `git pull` fetches the latest committed work. Use a clone when you want to modify the project and push updates.
+
+## Continue development with Codex
+
+1. Install or open [Codex](https://openai.com/codex/) on the second laptop and sign in to your account.
+2. Connect your GitHub account in Codex if you want it to work with the remote repository. For local development and USB hardware work, open the cloned or extracted `STIMMY-CCC2-Lab` folder as a project in Codex.
+3. Start a new Codex thread and ask it to read `AGENTS.md` and `README.md`, inspect the project, and continue the task you want. For example: “Read the repository instructions, explain the current STIMMY build, verify both firmware builds, and help me flash my ESP32.”
+4. Use Git to commit and push your changes. On your other laptop, pull the latest changes before starting a new work session. Local tool installations and device-specific COM ports are set up independently on each laptop.
+
+`AGENTS.md` records the architecture, implemented features, hardware decisions, build commands, and verification workflow so a fresh Codex session can recover the project context. The source, supplied firmware, wiring diagrams, and project report are included in the repository. The GitHub repository and committed instructions carry the project between devices.
+
+Open **index.html** in your browser. The guide works offline and includes every connection, direct sonar wiring, setup and flash commands, testing steps, an interactive simulator, Boolean gate diagrams, and the optional servo appendix. Open **iot-wiring.html** for the ESP32 connection and live Wi-Fi dashboard instructions.
+
+## First run in Windows PowerShell
+
+The one-click installer above prepares both boards. For the STM32 toolchain alone, open the project directory in PowerShell and run:
+
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\setup.ps1
+```
+
+The script installs a supported Python interpreter if necessary, then installs PlatformIO, ARM GCC, STM32Cube HAL, and other dependencies in `.tools`. The first build needs internet access. Install the official [STSW-LINK009 Windows driver](https://www.st.com/en/development-tools/stsw-link009.html) before connecting the ST-LINK programmer.
+
+If the ESP32 does not appear as a COM port in Device Manager, try a USB data cable and install the driver for the board's actual USB-to-serial chip, such as [CH340/CH341](https://www.wch-ic.com/downloads/CH341SER_EXE.html) or [CP210x](https://www.silabs.com/developer-tools/usb-to-uart-bridge-vcp-drivers).
+
+After following the wiring and preflight steps, upload the firmware:
+
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\setup.ps1 -Action Flash
+```
+
+To write the supplied HEX directly without rebuilding, use the already-installed OpenOCD uploader:
+
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\setup.ps1 -Action FlashHex
+```
+
+Windows must have a working ST-LINK USB driver for either upload command.
+
+## ESP32 live dashboard
+
+The ESP32 30-pin development board hosts a local Wi-Fi network and a self-contained dashboard. Connect both boards with power disconnected, then power each board through its own USB cable.
+
+| STM32 Blue Pill | ESP32 | Function |
+| --- | --- | --- |
+| PA2 (A2) | D16 / GPIO16 | STM32 TX → ESP32 RX |
+| PA3 (A3) | D17 / GPIO17 | STM32 RX ← ESP32 TX |
+| GND | GND | Common ground |
+
+Move Sonar B TRIG from PA2 to PB5. Keep Sonar A TRIG PA0, Echo A PA10, and Echo B PB4. The ESP32 VIN and 3V3 pins stay disconnected from the Blue Pill. See [iot-wiring.html](iot-wiring.html) for the board orientation and doorway placement.
+
+Build the ESP32 firmware with the existing local PlatformIO environment:
+
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\setup.ps1 -Action BuildESP32
+```
+
+The complete 4 MB-target flash image is `firmware/stimmy-esp32.bin` (write starting at address `0x0`). To build and upload through USB, find the ESP32 port in Device Manager and replace COM5 with the port assigned to the ESP32:
+
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\setup.ps1 -Action FlashESP32 -EspPort COM5
+```
+
+Join Wi-Fi **STIMMY-LAB** (password **stimmy2026**) and open **http://192.168.4.1/**. No router or internet is required. The dashboard shows independent zone distances, proximity alarms, motion and range-change estimates, climate readings, dew point, environmental limit alerts, seven monitoring profiles, session statistics, a calibrated range/level gauge, four minutes of charts, CSV export and an activity log. The browser chime is enabled by its Sound control and works while the dashboard is open. Remote threshold and arm controls are confirmed by the STM32 over CRC-checked serial messages. Doorway counting is optional for a sequential two-beam layout; it counts estimated entries and exits in RAM. All counts and charts are session data, so export before shutdown.
+
+To use the live dashboard on another laptop, tablet or phone, connect it to the same `STIMMY-LAB` Wi-Fi network and open [192.168.4.1](http://192.168.4.1/) in its browser. The ESP32 hosts the dashboard, so each viewing device needs only Wi-Fi and a browser. If the device warns that the Wi-Fi has no internet, stay connected to access the dashboard. The physical kit must be powered and the STM32–ESP32 link must be connected for live sensor readings.
+
+ESP32 source lives in `esp32/src/main.cpp` and dashboard assets in `esp32/web/`. The build embeds those assets in the firmware. `stimmy_protocol.h` defines the shared serial frames. The board must expose a working USB serial port before the ESP32 can be programmed.
+
+The project uses one STM32F103C8T6, one ESP32 development board, two I2C SSD1306 OLEDs, two HC-SR04s, a DHT11 and up to two passive 4×4 matrix keypads. The second Blue Pill is a spare. The optional servo uses PA9 PWM, and no servo, IR sensor or soil sensor is needed for the main firmware to operate. The course equipment list does specify a servo as required, so check the grading requirement if it remains unavailable.
+
+The source is `src/main.c` and the build configuration is `platformio.ini`. This project uses the STM32Cube HAL in C through PlatformIO; the lab handout uses STM32CubeMX and Keil MDK. A successful ARM GCC 12.3.1 build for the 64 KB STM32F103C8 target produced `firmware/zoneguard.bin` and `firmware/zoneguard.hex` (Intel HEX with its flash address). These prebuilt files are available if you need a standalone copy for a compatible STM32 programmer.
+
+The OLED drivers use 40 kHz hardware I2C by default and can fall back to open-drain software I2C on the same pins after a START or transaction fault. At startup, each OLED shows HI, IM STIMMY!! :D for three seconds. With one working OLED, the selected view stays visible. With two working OLEDs, OLED A (B6/B7) holds the climate overview, and OLED B (B10/B11) holds the selected control view. Press C to choose CPU, environment, motion, activity, rock paper scissors, tic tac toe or aquarium. D returns to CPU. Tap A on either keypad to open or close the Group 1 student roster; with two OLEDs it uses both screens, and with one OLED press C or # to move between the two roster pages. Hold A for about one second outside the roster to arm or disarm that keypad's zone. 1–3 choose rock/paper/scissors, 1–9 select a tic-tac-toe cell, and # clears the round or board. Choose aquarium manually with C; press D to return to CPU. Keep the external pull-ups to 3.3 V if required.
+
+For troubleshooting a single OLED, `firmware/oled-test.hex` is a separate diagnostic build using either PB6/PB7 or PB10/PB11, a 40 kHz hardware I2C clock, and a screen update every two seconds. It blinks the onboard LED once per second and does not initialize the sonar, DHT11, keypads or servo. Restore `firmware/zoneguard.hex` to operate the complete project. Both boot jumpers must be at 0 to run firmware from flash.
+
+Physical wiring and flashing must be verified on the actual hardware. Both HC-SR04 modules use 5 V power and common ground. Sonar A connects TRIG to PA0 and ECHO directly to PA10. Sonar B connects TRIG to PB5 and ECHO directly to PB4. PA2 and PA3 are reserved for the ESP32 USART2 connection. PA10 and PB4 are 5 V-tolerant digital inputs with internal pulls disabled, so neither ECHO needs a divider. The firmware disables JTAG to release PB4 and retains SWD programming. Flash the updated firmware and disconnect the old PA1/PA3 ECHO connections and PA2 Sonar B TRIG before rewiring. PA2 is now the UART TX output, and PA3 is the UART RX input. See the [STM32F103C8 datasheet](https://www.st.com/resource/en/datasheet/stm32f103c8.pdf), Table 5 and the I/O characteristics.
+
+
+The firmware key matrix is calibrated to the currently connected keypad ribbon based on its tested key presses. For this keypad, keep the existing wiring. Both keypad ports use the calibrated order (scan output 1–4 corresponds to physical C4, C3, C2, C1; sense input 1–4 corresponds to physical R4, R3, R1, R2). A replacement keypad can require a different mapping.

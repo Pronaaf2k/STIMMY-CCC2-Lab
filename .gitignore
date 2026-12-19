@@ -1,0 +1,6 @@
+.pio/
+.qa/
+.tools/
+__pycache__/
+*.pyc
+ZoneGuard-project.zip

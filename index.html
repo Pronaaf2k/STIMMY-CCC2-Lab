@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#132429">
+  <title>ZoneGuard | STM32 Lab Build Guide</title>
+  <link rel="stylesheet" href="style.css">
+  <script src="guide.js" defer></script>
+</head>
+<body>
+  <a class="skip" href="#main">Skip to instructions</a>
+  <aside class="sidebar">
+    <a class="brand" href="#overview" aria-label="ZoneGuard overview"><span class="brand-mark">ZG<span>.</span></span><span><strong>ZoneGuard</strong><small>CSE331L / Hardware Lab</small></span></a>
+    <div class="side-progress"><div><span>Build progress</span><strong id="progress-text">0 of 10</strong></div><progress id="progress" value="0" max="10"></progress></div>
+    <nav id="steps" aria-label="Build steps"></nav>
+    <div class="side-bottom"><span class="live-dot"></span> Offline build guide <button id="reset-progress" type="button">Reset progress</button></div>
+  </aside>
+  <div class="workspace">
+    <header class="topbar"><button id="menu-toggle" class="menu-toggle" type="button" aria-expanded="false" aria-controls="steps">☰ <span>Steps</span></button><div class="crumb"><span>CSE331L</span><span>/</span><strong id="crumb">Project overview</strong></div><div class="top-actions"><a href="iot-wiring.html" class="button small secondary">ESP32 &amp; Wi-Fi</a><a href="breadboard-map.html" class="button small secondary">Full wiring map</a><a href="setup.ps1" download class="button small secondary">↓ Setup script</a><button type="button" id="print" class="button small secondary">Print guide</button></div></header>
+    <main id="main" tabindex="-1"><div id="page"></div></main>
+    <footer class="step-footer"><button class="button secondary" id="previous" type="button">← Previous</button><button class="button secondary" id="complete" type="button" aria-pressed="false">Mark complete</button><button class="button primary" id="next" type="button">Next step →</button></footer>
+  </div>
+  <div id="toast" role="status" aria-live="polite"></div>
+</body>
+</html>

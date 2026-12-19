@@ -48,6 +48,7 @@ int32_t values[F_TOTAL] = {};
 bool hasFrame = false, linkOnline = false;
 uint32_t lastFrame, lastSample, eventId;
 int32_t nextCommandId;
+int32_t lastProbeTest;
 Sample history[HISTORY_SIZE];
 Event events[EVENT_SIZE];
 size_t historyHead, historyCount, eventHead, eventCount;
@@ -78,7 +79,8 @@ bool validFrame(const int32_t *frame) {
     if (frame[F_SEQ] <= 0 || frame[F_UPTIME] < 0 || frame[F_ENTRIES] < 0 ||
         frame[F_EXITS] < 0 || frame[F_ACK_ID] < 0) return false;
     const unsigned flags[] = {F_CLIMATE,F_A_VALID,F_A_ARMED,F_A_NEAR,F_A_MOTION,
-        F_B_VALID,F_B_ARMED,F_B_NEAR,F_B_MOTION,F_ALARM,F_COUNT_MODE,F_ACK_STATUS,F_CLIMATE_ARMED,F_CLIMATE_ALARM};
+        F_B_VALID,F_B_ARMED,F_B_NEAR,F_B_MOTION,F_ALARM,F_COUNT_MODE,F_ACK_STATUS,F_CLIMATE_ARMED,F_CLIMATE_ALARM,
+        F_TEMP_ALARM,F_HUM_ALARM};
     for (unsigned flag : flags) if (frame[flag] < 0 || frame[flag] > 1) return false;
     if (frame[F_TEMP] < 0 || frame[F_TEMP] > 60 || frame[F_HUM] < 0 || frame[F_HUM] > 100) return false;
     for (unsigned base : {unsigned(F_A_VALID), unsigned(F_B_VALID)}) {
@@ -91,6 +93,12 @@ bool validFrame(const int32_t *frame) {
     for (unsigned base : {unsigned(F_A_HITS), unsigned(F_B_HITS)}) {
         if (frame[base] < 0 || frame[base+1] < 0 || frame[base+1] > 400 || frame[base+2] < 0) return false;
     }
+    if (frame[F_CLIMATE_ALARM] != (frame[F_TEMP_ALARM] || frame[F_HUM_ALARM]) ||
+        frame[F_ALERT_SEQUENCE] < 0 || frame[F_ALERT_CAUSES] < 0 || frame[F_ALERT_CAUSES] > 15 ||
+        frame[F_TEST_ID] < 0 || frame[F_TEST_STATUS] < TEST_IDLE || frame[F_TEST_STATUS] > TEST_STOPPED ||
+        frame[F_TEST_SECONDS] < 0 || frame[F_TEST_SECONDS] > int32_t(STIMMY_TEST_SECONDS) ||
+        (frame[F_TEST_STATUS] == TEST_RUNNING) != (frame[F_TEST_SECONDS] > 0) ||
+        frame[F_TEST_CHECKS] < 0 || frame[F_TEST_CHECKS] > 255) return false;
     return bool(frame[F_ALARM]) == (zoneAlarm(frame, F_A_VALID) || zoneAlarm(frame, F_B_VALID) || frame[F_CLIMATE_ALARM]);
 }
 
@@ -113,6 +121,7 @@ void acceptFrame(const int32_t *frame) {
         logEvent("system", '-', restarted ? "STM32 restarted" : "STM32 serial link connected");
         linkOnline = true;
         memset(motions, 0, sizeof(motions));
+        if (restarted) lastProbeTest = 0;
     }
     for (unsigned zone = 0; zone < 2; ++zone) {
         unsigned base = zone == 0 ? F_A_VALID : F_B_VALID;
@@ -129,8 +138,10 @@ void acceptFrame(const int32_t *frame) {
     }
     if (hasFrame && !restarted) {
         if (frame[F_PROFILE] != values[F_PROFILE]) logEvent("control", '-', "Monitoring profile changed");
-        if (frame[F_CLIMATE_ALARM] != values[F_CLIMATE_ALARM])
-            logEvent(frame[F_CLIMATE_ALARM] ? "alarm" : "clear", '-', frame[F_CLIMATE_ALARM] ? "Climate limit exceeded" : "Climate alert cleared");
+        if (frame[F_TEMP_ALARM] != values[F_TEMP_ALARM])
+            logEvent(frame[F_TEMP_ALARM] ? "alarm" : "clear", '-', frame[F_TEMP_ALARM] ? "Temperature limit reached" : "Temperature alert cleared");
+        if (frame[F_HUM_ALARM] != values[F_HUM_ALARM])
+            logEvent(frame[F_HUM_ALARM] ? "alarm" : "clear", '-', frame[F_HUM_ALARM] ? "Humidity limit reached" : "Humidity alert cleared");
         if (frame[F_CLIMATE_ARMED] != values[F_CLIMATE_ARMED]) logEvent("control", '-', frame[F_CLIMATE_ARMED] ? "Climate alerts enabled" : "Climate alerts disabled");
         if (frame[F_A_HITS] < values[F_A_HITS] || frame[F_B_HITS] < values[F_B_HITS]) logEvent("control", '-', "Session statistics reset");
         if (frame[F_COUNT_MODE] != values[F_COUNT_MODE])
@@ -139,6 +150,11 @@ void acceptFrame(const int32_t *frame) {
         if (frame[F_EXITS] > values[F_EXITS]) logEvent("exit", '-', "Exit B to A (%ld total)", long(frame[F_EXITS]));
         if (frame[F_ENTRIES] < values[F_ENTRIES] || frame[F_EXITS] < values[F_EXITS])
             logEvent("control", '-', "Passage counters reset");
+    }
+    if (!hasFrame || restarted || frame[F_TEST_ID] != values[F_TEST_ID] || frame[F_TEST_STATUS] != values[F_TEST_STATUS]) {
+        if (frame[F_TEST_STATUS] == TEST_RUNNING) logEvent("test", '-', "System self-test started (simulated alarms)");
+        else if (frame[F_TEST_STATUS] == TEST_COMPLETE) logEvent("test", '-', "System self-test finished; review results");
+        else if (frame[F_TEST_STATUS] == TEST_STOPPED) logEvent("test", '-', "System self-test stopped");
     }
     memcpy(values, frame, sizeof(values));
     lastFrame = millis();
@@ -190,6 +206,21 @@ void receiveSerial() {
     }
 }
 
+bool queueCommand(int32_t kind, int32_t index, int32_t value) {
+    if (pending.active) return false;
+    nextCommandId = nextCommandId == INT32_MAX ? 1 : nextCommandId + 1;
+    int32_t command[C_TOTAL] = {nextCommandId, kind, index, value};
+    size_t length = stimmy_encode(pending.line, sizeof(pending.line), 'C', command, C_TOTAL);
+    if (!length) return false;
+    pending.id = nextCommandId;
+    pending.length = length;
+    pending.active = true;
+    pending.status = "waiting";
+    pending.started = pending.lastSend = millis();
+    Serial2.write(reinterpret_cast<const uint8_t *>(pending.line), length);
+    return true;
+}
+
 void maintainSession() {
     uint32_t now = millis();
     if (linkOnline && !online()) {
@@ -216,6 +247,10 @@ void maintainSession() {
             Serial2.write(reinterpret_cast<const uint8_t *>(pending.line), pending.length);
             pending.lastSend = now;
         }
+    }
+    if (online() && !pending.active && values[F_TEST_STATUS] == TEST_RUNNING &&
+        !(values[F_TEST_CHECKS] & CHECK_UART_RX) && lastProbeTest != values[F_TEST_ID]) {
+        if (queueCommand(CMD_TEST_PROBE, -1, values[F_TEST_ID])) lastProbeTest = values[F_TEST_ID];
     }
 }
 
@@ -249,6 +284,8 @@ void handleState() {
     out += ",\"humidity\":"; appendReading(out, values[F_HUM], live && values[F_CLIMATE]);
     out += ",\"armed\":"; appendBool(out, values[F_CLIMATE_ARMED]);
     out += ",\"alarm\":"; appendBool(out, live && values[F_CLIMATE_ALARM]);
+    out += ",\"tempAlarm\":"; appendBool(out, live && values[F_TEMP_ALARM]);
+    out += ",\"humAlarm\":"; appendBool(out, live && values[F_HUM_ALARM]);
     out += ",\"tempLimit\":"; appendReading(out, values[F_TEMP_LIMIT], hasFrame);
     out += ",\"humLimit\":"; appendReading(out, values[F_HUM_LIMIT], hasFrame);
     out += ",\"tempMin\":"; appendReading(out, values[F_TEMP_MIN], hasFrame && values[F_TEMP_MIN] >= 0);
@@ -272,6 +309,12 @@ void handleState() {
         out += '}';
     }
     out += "],\"alarm\":"; appendBool(out, live && values[F_ALARM]);
+    out += ",\"alertEvent\":{\"id\":"; appendReading(out, values[F_ALERT_SEQUENCE], hasFrame);
+    out += ",\"causes\":"; appendReading(out, values[F_ALERT_CAUSES], hasFrame); out += '}';
+    out += ",\"test\":{\"id\":"; appendReading(out, values[F_TEST_ID], hasFrame);
+    out += ",\"status\":"; appendReading(out, values[F_TEST_STATUS], live);
+    out += ",\"seconds\":"; appendReading(out, values[F_TEST_SECONDS], live);
+    out += ",\"checks\":"; appendReading(out, values[F_TEST_CHECKS], hasFrame); out += '}';
     out += ",\"profile\":"; appendReading(out, values[F_PROFILE], hasFrame);
     out += ",\"countMode\":"; appendBool(out, values[F_COUNT_MODE]);
     out += ",\"entries\":"; appendReading(out, values[F_ENTRIES], hasFrame);
@@ -359,17 +402,9 @@ void handleCommand() {
     else if (action == "resetStats" && index == -1) { kind = CMD_RESET_STATS; value = 0; }
     else if (action == "keypad" && index >= 0 && integerArg(server.arg("value"), value) && stimmy_valid_key(value)) kind = CMD_KEYPAD;
     else if (action == "screen" && index == -1 && integerArg(server.arg("value"), value) && value >= MODE_CPU && value < MODE_COUNT) kind = CMD_SCREEN;
+    else if (action == "selfTest" && index == -1 && integerArg(server.arg("value"), value) && (value == 0 || value == 1)) kind = CMD_SELF_TEST;
     if (!kind) { sendJson(400, "{\"error\":\"Invalid control command\"}"); return; }
-    nextCommandId = nextCommandId == INT32_MAX ? 1 : nextCommandId + 1;
-    int32_t command[C_TOTAL] = {nextCommandId, kind, index, value};
-    size_t length = stimmy_encode(pending.line, sizeof(pending.line), 'C', command, C_TOTAL);
-    if (!length) { sendJson(500, "{\"error\":\"Could not encode command\"}"); return; }
-    pending.id = nextCommandId;
-    pending.length = length;
-    pending.active = true;
-    pending.status = "waiting";
-    pending.started = pending.lastSend = millis();
-    Serial2.write(reinterpret_cast<const uint8_t *>(pending.line), length);
+    if (!queueCommand(kind, index, value)) { sendJson(500, "{\"error\":\"Could not encode command\"}"); return; }
     String response = "{\"id\":"; response += pending.id; response += '}';
     sendJson(202, response);
 }
@@ -381,6 +416,9 @@ void setup() {
     Serial2.begin(STIMMY_BAUD, SERIAL_8N1, RX_PIN, TX_PIN);
     nextCommandId = int32_t(esp_random() & 0x3fffffffU);
     WiFi.mode(WIFI_AP);
+    const IPAddress dashboardIp(192, 168, 4, 1);
+    if (!WiFi.softAPConfig(dashboardIp, dashboardIp, IPAddress(255, 255, 255, 0)))
+        Serial.println("STIMMY: Failed to set dashboard address");
     if (!WiFi.softAP(AP_NAME, AP_PASSWORD)) Serial.println("STIMMY: Wi-Fi access point failed");
     server.on("/", HTTP_GET, [] { server.send_P(200, "text/html; charset=utf-8", DASHBOARD_HTML); });
     server.on("/style.css", HTTP_GET, [] { server.send_P(200, "text/css; charset=utf-8", DASHBOARD_CSS); });

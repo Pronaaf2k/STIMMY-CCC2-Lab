@@ -63,6 +63,31 @@ static int temperature_limit = 32, humidity_limit = 75;
 static int temp_min = -1, temp_max = -1, hum_min = -1, hum_max = -1;
 static int profile = PROFILE_SECURITY;
 static uint32_t cycles_per_us;
+static int32_t test_id;
+static enum StimmyTestStatus test_status;
+static uint32_t test_started;
+static unsigned test_checks;
+
+static void start_self_test(void) {
+    test_id = test_id == INT32_MAX ? 1 : test_id + 1;
+    test_started = HAL_GetTick();
+    test_checks = 0;
+    test_status = TEST_RUNNING;
+}
+
+static void check_test(unsigned check) {
+    if (test_status == TEST_RUNNING) test_checks |= check;
+}
+
+static unsigned test_seconds(uint32_t now) {
+    if (test_status != TEST_RUNNING) return 0;
+    uint32_t elapsed = now - test_started;
+    if (elapsed >= STIMMY_TEST_SECONDS * 1000U) {
+        test_status = TEST_COMPLETE;
+        return 0;
+    }
+    return STIMMY_TEST_SECONDS - elapsed / 1000U;
+}
 
 static void configure_pin(Pin pin, uint32_t mode, uint32_t pull) {
     GPIO_InitTypeDef config = {0};
@@ -466,6 +491,10 @@ static bool handle_mode_key(char key) {
         return true;
     }
     if (key == 'D') { select_screen(MODE_CPU); return true; }
+    if (screen_mode == MODE_PROFILES && key >= '1' && key <= '7') {
+        apply_profile(key - '0');
+        return true;
+    }
     if (screen_mode <= MODE_ACTIVITY || key == 'A' || key == 'B') return false;
     if (key == '#') { reset_game(); return true; }
     if (screen_mode == MODE_RPS && key >= '1' && key <= '3') {
@@ -492,6 +521,13 @@ static char key_at(int index) {
 /* Both physical and browser keypads use this handler. */
 static void handle_key(unsigned zone_index, char key, bool held) {
     Zone *zone = &zones[zone_index];
+    if (key == 'B' && held) {
+        if (test_status == TEST_RUNNING) test_status = TEST_STOPPED;
+        else start_self_test();
+        return;
+    }
+    if (test_status == TEST_RUNNING) return;
+    if (key == 'C' && held) { select_screen(MODE_PROFILES); return; }
     if ((key == '#' && held) || (key == '*' && !zone->digits) ||
         (key == '#' && !group_info_active && screen_mode <= MODE_ACTIVITY && !zone->digits)) {
         replay_intro();
@@ -537,7 +573,9 @@ static void handle_key(unsigned zone_index, char key, bool held) {
 }
 
 static void handle_physical_key(int index, bool held) {
-    handle_key((unsigned)(index - 1) / 16U, key_at(index), held);
+    unsigned zone = (unsigned)(index - 1) / 16U;
+    handle_key(zone, key_at(index), held);
+    check_test(zone == 0 ? CHECK_KEYPAD_A : CHECK_KEYPAD_B);
 }
 
 static void keypad_service(void) {
@@ -563,7 +601,7 @@ static void keypad_service(void) {
         } else {
             pending_hold = 0;
             if (stable > 0 && !blocked) {
-                if (key_at(stable) == 'A' || key_at(stable) == '#') {
+                if (strchr("ABC#", key_at(stable))) {
                     pending_hold = stable;
                     pressed_at = now;
                 } else handle_physical_key(stable, false);
@@ -718,6 +756,21 @@ static void text_line(Display *display, unsigned page, const char *text) {
 static bool zone_alert(const Zone *zone) { return zone->armed && zone->valid && zone->near; }
 
 static int32_t iot_ack_id, iot_ack_status;
+static int32_t alert_sequence;
+static unsigned alert_causes, previous_alert_mask;
+
+static void record_alarm_edges(void) {
+    unsigned mask = (zone_alert(&zones[0]) ? ALERT_ZONE_A : 0U) |
+                    (zone_alert(&zones[1]) ? ALERT_ZONE_B : 0U) |
+                    (temperature_alarm ? ALERT_TEMP : 0U) |
+                    (humidity_alarm ? ALERT_HUM : 0U);
+    unsigned rising = mask & ~previous_alert_mask;
+    if (rising) {
+        alert_sequence = alert_sequence == INT32_MAX ? 1 : alert_sequence + 1;
+        alert_causes = rising;
+    }
+    previous_alert_mask = mask;
+}
 
 static bool apply_iot_command(char *line) {
     int32_t command[C_TOTAL];
@@ -740,7 +793,13 @@ static bool apply_iot_command(char *line) {
             iot_ack_status = 1;
         }
     } else if (index == -1) {
-        if (kind == CMD_SCREEN && value >= MODE_CPU && value < MODE_COUNT) {
+        if (kind == CMD_SELF_TEST && (value == 0 || value == 1)) {
+            if (value == 1 && test_status != TEST_RUNNING) start_self_test();
+            else if (value == 0 && test_status == TEST_RUNNING) test_status = TEST_STOPPED;
+            iot_ack_status = 1;
+        } else if (kind == CMD_TEST_PROBE && value == test_id && test_status == TEST_RUNNING) {
+            iot_ack_status = 1;
+        } else if (kind == CMD_SCREEN && value >= MODE_CPU && value < MODE_COUNT) {
             select_screen((enum StimmyScreen)value);
             iot_ack_status = 1;
         } else if (kind == CMD_COUNT_MODE && (value == 0 || value == 1)) {
@@ -761,9 +820,13 @@ static bool apply_iot_command(char *line) {
             iot_ack_status = 1;
         } else if (kind == CMD_TEMP_LIMIT && value >= 10 && value <= 60) {
             temperature_limit = value;
+            temperature_alarm = false;
+            if (!climate_armed) { climate_armed = true; profile = PROFILE_CUSTOM; }
             iot_ack_status = 1;
         } else if (kind == CMD_HUM_LIMIT && value >= 20 && value <= 100) {
             humidity_limit = value;
+            humidity_alarm = false;
+            if (!climate_armed) { climate_armed = true; profile = PROFILE_CUSTOM; }
             iot_ack_status = 1;
         } else if (kind == CMD_RESET_STATS && value == 0) {
             for (unsigned i = 0; i < 2; ++i) {
@@ -773,6 +836,7 @@ static bool apply_iot_command(char *line) {
             iot_ack_status = 1;
         }
     }
+    if (iot_ack_status) check_test(CHECK_UART_RX);
     update_climate_alarm();
     return true;
 }
@@ -800,6 +864,7 @@ static void iot_service(uint32_t now) {
             else line_length = 0;
         }
     }
+    record_alarm_edges();
     if (!response_needed && now - last_telemetry < 250U) return;
     last_telemetry = now;
     sequence = sequence == INT32_MAX ? 1 : sequence + 1;
@@ -839,12 +904,18 @@ static void iot_service(uint32_t now) {
     }
     values[F_TEMP_MIN] = temp_min; values[F_TEMP_MAX] = temp_max;
     values[F_HUM_MIN] = hum_min; values[F_HUM_MAX] = hum_max;
+    values[F_TEMP_ALARM] = temperature_alarm; values[F_HUM_ALARM] = humidity_alarm;
+    values[F_ALERT_SEQUENCE] = alert_sequence; values[F_ALERT_CAUSES] = alert_causes;
+    values[F_TEST_ID] = test_id; values[F_TEST_SECONDS] = test_seconds(HAL_GetTick());
+    values[F_TEST_STATUS] = test_status; values[F_TEST_CHECKS] = test_checks;
     size_t length = stimmy_encode(output, sizeof(output), 'T', values, F_TOTAL);
     if (length) HAL_UART_Transmit(&iot_uart, (uint8_t *)output, (uint16_t)length, 30U);
     /* Keep the previous dashboard receiving its original telemetry while its
      * ESP32 firmware is waiting for the separate USB upload. */
     if (response_needed || now - last_legacy >= 500U) {
         last_legacy = now;
+        length = stimmy_encode(output, sizeof(output), 'T', values, F_TEMP_ALARM);
+        if (length) HAL_UART_Transmit(&iot_uart, (uint8_t *)output, (uint16_t)length, 30U);
         values[F_ALARM] = zone_alert(&zones[0]) || zone_alert(&zones[1]);
         length = stimmy_encode(output, sizeof(output), 'T', values, F_PROFILE);
         if (length) HAL_UART_Transmit(&iot_uart, (uint8_t *)output, (uint16_t)length, 30U);
@@ -928,7 +999,42 @@ static void render_measurements(Display *display, unsigned page) {
         else snprintf(text, sizeof(text), "%c: NO ECHO", 'A' + i);
         centered_text(display, 32 + (int)i * 64, 42, text, 1);
     }
-    centered_text(display, 64, 56, climate_alarm ? "CLIMATE ALERT" : climate_armed ? "CLIMATE ARMED" : "A GROUP", 1);
+    centered_text(display, 64, 56, temperature_alarm && humidity_alarm ? "TEMP + HUM ALERT" :
+                  temperature_alarm ? "TEMP ALERT" : humidity_alarm ? "HUMIDITY ALERT" :
+                  climate_armed ? "CLIMATE ARMED" : "A GROUP", 1);
+}
+
+static void render_profiles(Display *display) {
+    static const char *const names[] = {"CUSTOM", "SECURITY", "PARKING", "DESK", "DOORWAY", "STORAGE", "CLIMATE", "RANGE"};
+    char text[24];
+    centered_text(display, 64, 0, "MONITORING MODE", 1);
+    centered_text(display, 64, 10, names[profile], 2);
+    snprintf(text, sizeof(text), "A:%d %s B:%d %s", zones[0].threshold, zones[0].armed ? "ON" : "OFF",
+             zones[1].threshold, zones[1].armed ? "ON" : "OFF");
+    centered_text(display, 64, 28, text, 1);
+    snprintf(text, sizeof(text), "CLIMATE:%s COUNT:%s", climate_armed ? "ON" : "OFF", count_mode ? "ON" : "OFF");
+    centered_text(display, 64, 38, text, 1);
+    centered_text(display, 64, 48, "1-7 SELECT PROFILE", 1);
+    centered_text(display, 64, 56, "C NEXT     D CPU", 1);
+}
+
+static const char *test_result(unsigned check) { return test_checks & check ? "OK" : "--"; }
+
+static void render_self_test(Display *display, unsigned seconds) {
+    static const char *const phases[] = {"TEST: ZONE A", "TEST: ZONE B", "TEST: TEMPERATURE", "TEST: HUMIDITY"};
+    char text[24];
+    snprintf(text, sizeof(text), "SYSTEM TEST %uS", seconds);
+    centered_text(display, 64, 0, text, 1);
+    centered_text(display, 64, 9, phases[(STIMMY_TEST_SECONDS - seconds) / 5U], 1);
+    snprintf(text, sizeof(text), "SONAR A:%s B:%s", test_result(CHECK_SONAR_A), test_result(CHECK_SONAR_B));
+    centered_text(display, 64, 19, text, 1);
+    snprintf(text, sizeof(text), "DHT:%s UART:%s", test_result(CHECK_DHT), test_result(CHECK_UART_RX));
+    centered_text(display, 64, 28, text, 1);
+    snprintf(text, sizeof(text), "OLED A:%s B:%s", test_result(CHECK_OLED_A), test_result(CHECK_OLED_B));
+    centered_text(display, 64, 37, text, 1);
+    snprintf(text, sizeof(text), "KEY A:%s B:%s", test_result(CHECK_KEYPAD_A), test_result(CHECK_KEYPAD_B));
+    centered_text(display, 64, 46, text, 1);
+    centered_text(display, 64, 56, "HOLD B TO STOP", 1);
 }
 
 static void render_summary(Display *display) {
@@ -1109,6 +1215,8 @@ static void render(Display *display, unsigned view_index) {
         text_line(display, 6, text);
         return;
     }
+    unsigned remaining = test_seconds(HAL_GetTick());
+    if (remaining) { render_self_test(display, remaining); return; }
     uint32_t elapsed = HAL_GetTick() - intro_started;
     if (intro_active && elapsed >= INTRO_DURATION_MS) intro_active = false;
     if (intro_active) {
@@ -1132,6 +1240,7 @@ static void render(Display *display, unsigned view_index) {
     else if (screen_mode == MODE_AQUARIUM) render_aquarium(display);
     else if (screen_mode == MODE_RPS) render_rps(display);
     else if (screen_mode == MODE_TTT) render_ttt(display);
+    else if (screen_mode == MODE_PROFILES) render_profiles(display);
     else render_summary(display);
 }
 static void display_service(unsigned index) {
@@ -1165,6 +1274,7 @@ static void display_service(unsigned index) {
         return;
     }
     display->page = (display->page + 1) % 8;
+    if (display->page == 0) check_test(index == 0 ? CHECK_OLED_A : CHECK_OLED_B);
 }
 
 /* Copy each completed render before transmitting it. The ESP32 publishes
@@ -1226,21 +1336,25 @@ int main(void) {
     bool previous_alarm = false, servo_moving = false;
     for (;;) {
         uint32_t now = HAL_GetTick();
+        test_seconds(now);
         if (now - last_sonar >= 70) {
             last_sonar = now;
             measure_zone(&zones[next_zone]);
+            if (zones[next_zone].valid) check_test(next_zone == 0 ? CHECK_SONAR_A : CHECK_SONAR_B);
             if (next_zone == 1U) passage_update(HAL_GetTick());
             next_zone ^= 1;
         }
         if (now - last_dht >= 2500) {
             last_dht = now;
             climate_valid = read_dht();
+            if (climate_valid) check_test(CHECK_DHT);
             update_climate_stats();
         }
         update_climate_alarm();
         keypad_service();
         bool alarm = zone_alert(&zones[0]) || zone_alert(&zones[1]);
-        write_pin(led, !(alarm || climate_alarm));
+        bool test_pulse = test_status == TEST_RUNNING && ((HAL_GetTick() / 250U) & 1U) == 0U;
+        write_pin(led, !(alarm || climate_alarm || test_pulse));
         if (alarm && !previous_alarm) {
             __HAL_TIM_SET_COMPARE(&servo_timer, TIM_CHANNEL_2, 1650);
             servo_start = HAL_GetTick();

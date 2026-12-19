@@ -12,7 +12,7 @@
   <header class="topbar">
     <div class="top-inner">
       <a class="brand" href="#top" aria-label="STIMMY monitor home"><span class="brand-symbol"><i></i><i></i><b></b></span><span>STIMMY<small>Dual-zone monitor</small></span></a>
-      <nav aria-label="Dashboard sections"><a href="#remote">Remote</a><a href="#zones">Zones</a><a href="#environment">Environment</a><a href="#activity">Activity</a></nav>
+      <nav aria-label="Dashboard sections"><a href="#remote">Remote</a><a href="#modes">Modes</a><a href="#environment">Environment</a><a href="#tutorial">Tutorial</a></nav>
       <div class="top-actions"><span class="connection" id="connection"><span></span> Connecting</span><button type="button" class="sound-button" id="sound" aria-pressed="false">Sound off</button></div>
     </div>
   </header>
@@ -20,6 +20,24 @@
   <main id="top">
     <div class="heading"><div><h1>Live overview<span>.</span></h1><p>Security, movement and environmental readings from your STM32.</p></div><div class="last-update"><span>STM32 uptime</span><strong id="uptime">—</strong></div></div>
     <section class="alarm-band waiting" id="alarm-band" aria-live="polite"><div class="alarm-symbol" id="alarm-symbol">·</div><div><strong id="alarm-title">Waiting for STM32</strong><p id="alarm-detail">Connect the UART link to receive sensor readings.</p></div><span class="alarm-tag" id="alarm-tag">OFFLINE</span></section>
+
+    <section class="panel alert-control" id="phone-alerts" aria-labelledby="phone-heading">
+      <div class="phone-alarm-heading"><div><h2 id="phone-heading">Phone alarm</h2><p id="phone-status" aria-live="polite">Enable sound to hear warnings on this device.</p></div><button id="enable-alerts" class="alarm-enable" type="button" aria-pressed="false">Enable phone alarm</button></div>
+      <div id="alarm-notice" class="alarm-notice" hidden><strong id="notice-title"></strong><p id="notice-detail"></p></div>
+      <div class="phone-actions"><button id="ack-alarm" type="button" class="secondary" disabled>Silence current alarm</button><button id="test-sound" type="button" class="secondary">Test phone sound</button><a class="tutorial-jump" href="#tutorial">Open tutorial ↓</a></div>
+      <p class="mode-note">Keep this dashboard open and the phone's media volume audible. The siren repeats until silenced; a new warning rings again.</p>
+      <div class="test-panel"><div class="panel-heading"><div><h3>System tester</h3><p id="test-status" aria-live="polite">Run a 20-second hardware and warning test.</p></div><button id="run-test" type="button" class="secondary" disabled>Run system test</button></div>
+        <details id="test-results"><summary>Hardware checks and test results</summary><p class="mode-note">Place a target in front of each sonar and press a key on each physical keypad. Check the blinking LED, OLED test screens, and phone sound. Real alarms still take priority.</p>
+          <div id="test-checks" class="test-grid">
+            <div data-check="1"><span>Sonar A</span><strong>Not tested</strong></div><div data-check="2"><span>Sonar B</span><strong>Not tested</strong></div>
+            <div data-check="4"><span>DHT11</span><strong>Not tested</strong></div><div data-check="8"><span>OLED A</span><strong>Not tested</strong></div>
+            <div data-check="16"><span>OLED B</span><strong>Not tested</strong></div><div data-check="32"><span>Physical keypad A</span><strong>Not tested</strong></div>
+            <div data-check="64"><span>Physical keypad B</span><strong>Not tested</strong></div><div data-check="128"><span>UART return path</span><strong>Not tested</strong></div>
+            <div><span>STM32 → ESP32 / HTTP</span><strong id="test-link">Waiting</strong></div><div><span>Phone audio</span><strong id="test-audio">Enable sound</strong></div>
+          </div><p class="mode-note">A detected result confirms a response during the test; the LED and audible sound need your visual and listening confirmation.</p>
+        </details>
+      </div>
+    </section>
 
     <section id="remote" aria-labelledby="remote-heading">
       <div class="section-heading"><h2 id="remote-heading">STIMMY remote</h2><p id="keypad-feedback" aria-live="polite">Controls follow the connected STM32.</p></div>
@@ -29,7 +47,8 @@
             <div class="oled-unit"><div class="oled-label"><h3>OLED A</h3><span id="oled-status-A">Waiting</span></div><div class="oled-bezel"><canvas id="oled-A" width="128" height="64" role="img" aria-label="Live content of OLED A"></canvas><span class="oled-empty" id="oled-empty-A">Waiting for display</span></div></div>
             <div class="oled-unit"><div class="oled-label"><h3>OLED B</h3><span id="oled-status-B">Waiting</span></div><div class="oled-bezel"><canvas id="oled-B" width="128" height="64" role="img" aria-label="Live content of OLED B"></canvas><span class="oled-empty" id="oled-empty-B">Waiting for display</span></div></div>
           </div>
-          <div class="screen-actions"><label for="screen-select">Choose a screen</label><div><select id="screen-select"><option value="0">CPU status</option><option value="1">Environment</option><option value="2">Distance and motion</option><option value="3">Activity</option><option value="4">Rock paper scissors</option><option value="5">Tic tac toe</option><option value="6">Aquarium</option></select><button id="show-screen" class="secondary" type="button" disabled>Show</button></div></div>
+          <div class="screen-actions"><label for="screen-select">Choose a screen</label><div><select id="screen-select"><option value="0">CPU status</option><option value="1">Environment</option><option value="2">Distance and motion</option><option value="3">Activity</option><option value="4">Rock paper scissors</option><option value="5">Tic tac toe</option><option value="6">Aquarium</option><option value="7">Monitoring mode</option></select><button id="show-screen" class="secondary" type="button" disabled>Show</button></div></div>
+          <button id="show-monitoring" class="secondary replay-button" type="button" disabled>Check monitoring mode on OLED</button>
           <button id="replay-intro" class="secondary replay-button" type="button" disabled>Replay startup greeting</button>
         </div>
         <div class="keypad-area">
@@ -41,12 +60,12 @@
             <button type="button" data-key="*" disabled>*</button><button type="button" data-key="0" disabled>0</button><button type="button" data-key="#" disabled>#</button><button type="button" data-key="D" class="function-key" disabled>D <small>CPU</small></button>
           </div>
           <button class="secondary keypad-hold" id="hold-a" type="button" disabled>Hold A · arm / disarm</button>
-          <p class="mode-note">Digits + # save a zone limit. * cancels an entry or replays the greeting. In a game, # resets the round. Hold # to replay the greeting from any view.</p>
+          <p class="mode-note">Hold B for the system test, hold C for monitoring modes, and hold # to replay the greeting. In the monitoring mode view, use 1–7 to change modes. Digits + # save a zone limit on the CPU screen.</p>
         </div>
       </article>
     </section>
 
-    <section aria-labelledby="profiles-heading"><div class="section-heading"><h2 id="profiles-heading">Monitoring modes</h2><p id="profile-active">Current mode: —</p></div>
+    <section id="modes" aria-labelledby="profiles-heading"><div class="section-heading"><h2 id="profiles-heading">Monitoring modes</h2><p id="profile-active">Current mode: —</p></div>
       <div class="profiles-grid">
         <button class="profile-card" data-profile="1" disabled><strong>Perimeter security</strong><small>25 cm · two armed zones</small></button>
         <button class="profile-card" data-profile="2" disabled><strong>Parking assistant</strong><small>40 cm · two clearance alerts</small></button>
@@ -84,9 +103,9 @@
         <article class="metric"><span>Estimated dew point</span><div><strong id="dew-point">—</strong><small>°C</small></div><div class="metric-note">Calculated from temperature and RH</div></article>
         <article class="metric climate-metric"><span>Climate alert</span><div><strong id="climate-status">—</strong></div><div class="metric-note" id="climate-note">Configurable upper limits</div></article>
       </div>
-      <article class="panel extra-panel"><div class="panel-heading"><div><h3>Environmental limits</h3><p>Alerts run locally on the STM32, even when your phone disconnects.</p></div><button class="secondary" id="climate-arm" type="button" disabled>Enable alerts</button></div>
-        <div class="settings-grid"><form class="threshold-form climate-form" data-action="tempLimit"><label for="temp-limit">Maximum temperature <small id="temp-current">—</small></label><div class="input-row"><div class="number-input"><input id="temp-limit" type="number" min="10" max="60" value="32" required disabled><span>°C</span></div><button type="submit" disabled>Apply</button></div></form>
-        <form class="threshold-form climate-form" data-action="humLimit"><label for="hum-limit">Maximum humidity <small id="hum-current">—</small></label><div class="input-row"><div class="number-input"><input id="hum-limit" type="number" min="20" max="100" value="75" required disabled><span>%</span></div><button type="submit" disabled>Apply</button></div></form></div>
+      <article class="panel extra-panel"><div class="panel-heading"><div><h3>Environmental limits</h3><p>Choose the temperature and humidity warning thresholds. Applying either enables the climate alerts.</p></div><button class="secondary" id="climate-arm" type="button" disabled>Enable alerts</button></div>
+        <div class="settings-grid"><form class="threshold-form climate-form" data-action="tempLimit"><label for="temp-slider">Maximum temperature <small id="temp-current">—</small></label><input class="limit-slider" id="temp-slider" type="range" min="10" max="60" step="1" value="32" disabled><div class="slider-ends"><span>10°C</span><span>60°C</span></div><div class="input-row"><div class="number-input"><input id="temp-limit" aria-label="Maximum temperature in degrees Celsius" type="number" min="10" max="60" value="32" required disabled><span>°C</span></div><button type="submit" disabled>Apply</button></div></form>
+        <form class="threshold-form climate-form" data-action="humLimit"><label for="hum-slider">Maximum humidity <small id="hum-current">—</small></label><input class="limit-slider" id="hum-slider" type="range" min="20" max="100" step="1" value="75" disabled><div class="slider-ends"><span>20%</span><span>100%</span></div><div class="input-row"><div class="number-input"><input id="hum-limit" aria-label="Maximum relative humidity in percent" type="number" min="20" max="100" value="75" required disabled><span>%</span></div><button type="submit" disabled>Apply</button></div></form></div>
       </article>
     </section>
 
@@ -106,6 +125,14 @@
       </section>
       <section class="panel events" aria-labelledby="activity-heading"><div class="panel-heading"><div><h2 id="activity-heading">Activity log</h2><p>Alarm events, motion, commands and passages</p></div><button class="secondary" id="reset-stats" type="button" disabled>Reset stats</button></div><div class="event-list" id="event-list"><p class="empty-events">Events will appear here when the STM32 connects.</p></div></section>
     </div>
+    <section id="tutorial" aria-labelledby="tutorial-heading"><div class="section-heading"><h2 id="tutorial-heading">How to use STIMMY</h2></div><article class="panel tutorial-panel">
+      <details open><summary>1. Connect and enable phone alarms</summary><p>Join Wi-Fi <strong>STIMMY-LAB</strong> with password <strong>stimmy2026</strong>. Stay connected if the phone reports no internet. Open <strong>http://192.168.4.1/</strong> and wait for STM32 online. Tap Enable phone alarm and Test phone sound. Leave the dashboard open and media volume audible. Silence current alarm quiets that warning on this browser; monitoring stays active.</p></details>
+      <details><summary>2. Set intrusion, temperature and humidity alarms</summary><p>Choose a monitoring mode or arm zone A/B. In Detection zones, enter a distance and apply it. Under Environment, adjust the sliders (for example, temperature 30°C and humidity 80%) and tap Apply for each. The alarm triggers when a valid reading reaches its chosen limit. Changing a monitoring profile reapplies its starting settings; check that climate alerts are enabled afterward.</p></details>
+      <details><summary>3. Run the system test</summary><p>Tap Run system test or hold B on the physical keypad for one second. It checks the live sensors, OLEDs, keypads and serial link while demonstrating four simulated alarm types. Place an object in front of each sonar, press a key on both keypads and confirm the LED flashes and you can hear the phone. Pause the phone siren with Silence current alarm. Hold B again or tap Stop test to end the test early.</p></details>
+      <details><summary>4. Use the OLEDs and keypads</summary><p>Press or tap C for the next screen and D for CPU. Hold C to open the monitoring mode screen, where keys 1–7 select Security, Parking, Desk, Doorway, Storage, Climate and Range. On the website, Check monitoring mode on OLED opens that view directly. Tap A for the group roster; hold A to arm/disarm the selected keypad's zone. In the normal monitoring views enter digits then # for a new distance limit. Hold # to replay the greeting. In the games # resets the round.</p></details>
+      <details><summary>5. Use the other monitoring tools</summary><p>Choose from seven modes, check live graphs, calibrate the level gauge with two measured distances, and export session data as CSV. For doorway counting, arrange the sonars sequentially along the path and test with one person at a time. The virtual keypad and screen selector work from your phone through the ESP32.</p></details>
+      <details><summary>6. Troubleshooting</summary><p>If the dashboard shows STM32 offline, check both board power supplies and the three UART connections. If a display is labeled Virtual preview, check its I2C wiring. Browser sound depends on the dashboard remaining active; a locked phone or closed browser may suspend it. Local STM32 alarms continue independently of the phone.</p></details>
+    </article></section>
     <footer><span>STIMMY · CSE331L · Group 1</span><span>STM32 sensor controller / ESP32 local Wi-Fi dashboard</span></footer>
   </main>
 </body>

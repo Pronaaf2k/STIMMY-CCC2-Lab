@@ -6,7 +6,11 @@
   const colors = { a:'#126c58', b:'#216eae', temp:'#b56720', humidity:'#216eae' };
   let state = null, samples = [], requestPending = false, ownCommand = null;
   let keypadZone = 'A';
-  let audio = null, soundEnabled = false, priorAlarms = [false, false, false], lastEventKey = '';
+  let audio = null, alarmGain = null, soundEnabled = false, ringTimer = null, soundTestUntil = 0, lastEventKey = '';
+  let pendingAlerts = 0, activeAlerts = 0, lastAlertSequence = null, lastUptime = null;
+  let activeTestId = null, testSilenced = false;
+  const alarmNames = ['Zone A intrusion','Zone B intrusion','High temperature','High humidity'];
+  const testPhases = ['Zone A intrusion','Zone B intrusion','High temperature','High humidity'];
   const dirty = { A:false, B:false, tempLimit:false, humLimit:false };
   const profiles = ['Custom','Perimeter security','Parking assistant','Desk posture','Doorway traffic','Storage occupancy','Climate monitor','Range / level gauge'];
 
@@ -38,8 +42,7 @@
   function controls() {
     const disabled = !state?.online || requestPending || !!ownCommand || state?.command?.status === 'waiting';
     document.querySelectorAll('.threshold-form').forEach(form => {
-      form.querySelector('input').disabled = disabled;
-      form.querySelector('button').disabled = disabled;
+      form.querySelectorAll('input,button').forEach(input=>input.disabled=disabled);
     });
     zones.forEach(zone => { $(`armed-${zone}`).disabled = disabled; });
     $('count-mode').disabled = disabled;
@@ -47,7 +50,8 @@
     $('reset-stats').disabled = disabled;
     $('climate-arm').disabled = disabled;
     document.querySelectorAll('[data-profile]').forEach(button=>button.disabled=disabled);
-    document.querySelectorAll('[data-key], #show-screen, #replay-intro, #hold-a').forEach(button=>button.disabled=disabled);
+    document.querySelectorAll('[data-key], #show-screen, #show-monitoring, #replay-intro, #hold-a').forEach(button=>button.disabled=disabled || state?.test?.status===1);
+    $('run-test').disabled=disabled;
   }
 
   function finishCommand() {
@@ -79,26 +83,127 @@
     finally { requestPending = false; controls(); }
   }
 
-  function chime() {
-    if (!audio || !soundEnabled || audio.state !== 'running') return;
-    [0,.18,.36].forEach((delay,index) => {
-      const start = audio.currentTime + delay, oscillator = audio.createOscillator(), gain = audio.createGain();
-      oscillator.frequency.value = index === 1 ? 880 : 660;
-      gain.gain.setValueAtTime(.075,start); gain.gain.exponentialRampToValueAtTime(.001,start+.14);
-      oscillator.connect(gain).connect(audio.destination); oscillator.start(start); oscillator.stop(start+.15);
+  function alarmNamesFor(mask) { return alarmNames.filter((_,i)=>(mask & (1<<i))!==0); }
+  function testRunning() { return !!state?.online && state.test?.status === 1; }
+
+  function ringBurst() {
+    if (!soundEnabled || audio?.state !== 'running') return;
+    for (const [delay, low, high] of [[0,640,1050],[.4,1050,640]]) {
+      const start=audio.currentTime+delay, oscillator=audio.createOscillator(), gain=audio.createGain();
+      oscillator.type='triangle'; oscillator.frequency.setValueAtTime(low,start);
+      oscillator.frequency.linearRampToValueAtTime(high,start+.29);
+      gain.gain.setValueAtTime(.001,start);gain.gain.linearRampToValueAtTime(.19,start+.025);
+      gain.gain.exponentialRampToValueAtTime(.001,start+.3);
+      oscillator.connect(gain).connect(alarmGain);oscillator.start(start);oscillator.stop(start+.32);
+    }
+    if (navigator.vibrate) navigator.vibrate([180,120,180]);
+  }
+
+  function syncRinging() {
+    const shouldRing=!!pendingAlerts || (testRunning() && !testSilenced) || Date.now()<soundTestUntil;
+    const ready=!!audio && audio.state==='running' && soundEnabled;
+    if (ready && shouldRing) {
+      if (ringTimer===null) {
+        alarmGain.gain.value=1;
+        ringBurst();
+        ringTimer=setInterval(()=>{if (Date.now()>=soundTestUntil && !pendingAlerts && (!testRunning() || testSilenced)) renderPhoneAlarm(); else ringBurst();},1300);
+      }
+    } else if (ringTimer!==null) {
+      clearInterval(ringTimer);ringTimer=null;
+      alarmGain.gain.value=0;
+      if (navigator.vibrate) navigator.vibrate(0);
+    }
+  }
+
+  async function enableSound() {
+    try {
+      const AudioContext=window.AudioContext||window.webkitAudioContext;
+      if (!audio) {
+        audio=new AudioContext();
+        alarmGain=audio.createGain();alarmGain.gain.value=0;alarmGain.connect(audio.destination);
+        audio.addEventListener('statechange',renderPhoneAlarm);
+      }
+      await audio.resume();
+      soundEnabled=audio.state==='running';
+    } catch (_) { soundEnabled=false; }
+    renderPhoneAlarm();
+    return soundEnabled;
+  }
+
+  function trackAlerts(data,live) {
+    if (!live) return;
+    const next=(data.zones?.[0]?.alarm?1:0)|(data.zones?.[1]?.alarm?2:0)|
+      (data.climate?.tempAlarm?4:0)|(data.climate?.humAlarm?8:0);
+    const restarted=lastUptime!=null && data.uptime<lastUptime;
+    const sequence=data.alertEvent?.id;
+    if (!restarted && lastAlertSequence!=null && sequence>0 && sequence!==lastAlertSequence)
+      pendingAlerts|=data.alertEvent.causes;
+    pendingAlerts|=restarted?next:next&~activeAlerts;
+    if (sequence!=null) lastAlertSequence=sequence;
+    lastUptime=data.uptime;activeAlerts=next;
+    if (testRunning() && (activeTestId!==data.test.id || restarted)) {
+      activeTestId=data.test.id;testSilenced=false;$('test-results').open=true;
+    } else if (!testRunning()) { activeTestId=null;testSilenced=false; }
+  }
+
+  function renderPhoneAlarm() {
+    const ready=soundEnabled && audio?.state==='running';
+    const notice=$('alarm-notice'), running=testRunning(), localTest=Date.now()<soundTestUntil;
+    const acknowledge=!!pendingAlerts || (running && !testSilenced) || localTest;
+    const current=state?.online?activeAlerts:0;
+    $('sound').textContent=ready?'Sound on':'Sound off';
+    $('sound').setAttribute('aria-pressed',String(ready));
+    $('enable-alerts').textContent=ready?'Phone alarm enabled':'Enable phone alarm';
+    $('enable-alerts').setAttribute('aria-pressed',String(ready));
+    $('phone-status').textContent=ready?'Sound enabled on this browser.':soundEnabled?'Sound paused by browser. Tap Enable to resume.':'Tap Enable to hear warnings on this phone.';
+    $('test-audio').textContent=ready?'Enabled · listen for tone':'Enable sound';
+    $('ack-alarm').disabled=!acknowledge;
+    notice.hidden=!(pendingAlerts || current || running || localTest);
+    notice.className=`alarm-notice ${pendingAlerts||current?'':'test'}`;
+    if (pendingAlerts || current) {
+      $('notice-title').textContent=pendingAlerts?'Warning · '+alarmNamesFor(pendingAlerts).join(' + '):'Silenced · '+alarmNamesFor(current).join(' + ');
+      $('notice-detail').textContent=pendingAlerts?(ready?'Siren repeating until you silence it.':'Enable phone alarm to hear this warning.'):'Live monitoring continues. A new warning rings again.';
+    } else if (running) {
+      const phase=Math.min(3,Math.floor((20-state.test.seconds)/5));
+      $('notice-title').textContent=`TEST ONLY · ${testPhases[phase]}`;
+      $('notice-detail').textContent=testSilenced?'Test sound silenced. Hardware checks continue.':'Simulated warning. No alarm settings or sensor readings were changed.';
+    } else if (localTest) {
+      $('notice-title').textContent='TEST ONLY · Phone sound';
+      $('notice-detail').textContent='Listen for the repeating siren.';
+    }
+    syncRinging();
+  }
+
+  function renderTest(data,live) {
+    const test=data.test||{};
+    const running=live && test.status===1;
+    $('run-test').textContent=running?'Stop test':'Run system test';
+    $('test-status').textContent=!live?'Waiting for STM32 connection.':running?`${test.seconds}s remaining · ${testPhases[Math.min(3,Math.floor((20-test.seconds)/5))]} warning`:test.status===2?'Test complete. Review the results.':test.status===3?'Test stopped. Review the results.':'Run a 20-second hardware and warning test.';
+    $('test-link').textContent=live?'Receiving data':'Offline';
+    document.querySelectorAll('[data-check]').forEach(item=>{
+      const detected=(test.checks&Number(item.dataset.check))!==0, result=item.querySelector('strong');
+      result.className=detected?'check-pass':test.id&&!running?'check-missing':'';
+      result.textContent=detected?'Detected':!live?'Offline':running?'Waiting…':test.id?'Not observed':'Not tested';
     });
   }
 
-  $('sound').addEventListener('click', async () => {
-    if (soundEnabled) soundEnabled = false;
-    else {
-      try {
-        const AudioContext = window.AudioContext || window.webkitAudioContext;
-        audio ||= new AudioContext(); await audio.resume(); soundEnabled = true; chime();
-      } catch (_) { feedback('This browser could not start sound alerts.', 'error'); }
+  async function toggleSound() {
+    if (soundEnabled && audio?.state==='running') { soundEnabled=false;renderPhoneAlarm(); }
+    else await enableSound();
+  }
+  $('sound').addEventListener('click',toggleSound);
+  $('enable-alerts').addEventListener('click',toggleSound);
+  $('ack-alarm').addEventListener('click',()=>{
+    pendingAlerts=0;testSilenced=true;soundTestUntil=0;renderPhoneAlarm();
+  });
+  $('test-sound').addEventListener('click',async()=>{
+    if (await enableSound()) {
+      soundTestUntil=Date.now()+4000;renderPhoneAlarm();setTimeout(renderPhoneAlarm,4100);
     }
-    $('sound').textContent = soundEnabled ? 'Sound on' : 'Sound off';
-    $('sound').setAttribute('aria-pressed', String(soundEnabled));
+  });
+  $('run-test').addEventListener('click',async()=>{
+    if (testRunning()) command('selfTest','',0);
+    else { await enableSound();$('test-results').open=true;command('selfTest','',1); }
   });
 
   function renderConnection(live, reachable) {
@@ -117,7 +222,9 @@
     const activeZones = zones.filter((name,i) => live && data.zones[i]?.alarm);
     const climateAlert = live && !!data.climate?.alarm;
     const alerts = activeZones.map(zone => `Zone ${zone}`);
-    if (climateAlert) alerts.push('Climate');
+    if (live && data.climate?.tempAlarm) alerts.push('Temperature');
+    if (live && data.climate?.humAlarm) alerts.push('Humidity');
+    if (climateAlert && !data.climate?.tempAlarm && !data.climate?.humAlarm) alerts.push('Climate');
     const missingEcho = zones.filter((name,i) => live && data.zones[i]?.armed && data.zones[i]?.distance == null);
     const missingClimate = live && data.climate?.armed && data.climate.temperature == null;
     const anyArmed = live && (data.zones.some(zone => zone.armed) || data.climate?.armed);
@@ -125,11 +232,12 @@
     alarmBand.className = `alarm-band ${alerts.length ? 'active' : !live || missingEcho.length || missingClimate || !anyArmed ? 'waiting' : ''}`;
     $('alarm-symbol').textContent = alerts.length ? '!' : !live || missingEcho.length || missingClimate || !anyArmed ? '·' : '✓';
     $('alarm-title').textContent = !live ? 'Waiting for STM32' : alerts.length ? `Alert · ${alerts.join(' + ')}` : missingEcho.length ? `No valid echo · Zone ${missingEcho.join(' + ')}` : missingClimate ? 'Climate sensor unavailable' : anyArmed ? 'Monitoring · no active alerts' : 'Alerts disabled';
-    $('alarm-detail').textContent = !live ? reachable ? 'Check the STM32 power and the three UART link wires.' : 'Reconnect to the STIMMY-LAB Wi-Fi network.' : alerts.length ? 'A configured proximity or environmental limit was exceeded.' : missingEcho.length ? 'No valid distance is available for the indicated zone.' : missingClimate ? 'Check the DHT11 connection before relying on environmental alerts.' : anyArmed ? 'Local sensor monitoring and configurable alarms are active.' : 'Live measurements continue with alarms disabled.';
+    const details=activeZones.map(zone=>{const z=data.zones[zones.indexOf(zone)];return `Zone ${zone}: ${z.distance} cm (limit ${z.threshold} cm)`;});
+    if (live && data.climate?.tempAlarm) details.push(`Temperature: ${data.climate.temperature}°C (limit ${data.climate.tempLimit}°C)`);
+    if (live && data.climate?.humAlarm) details.push(`Humidity: ${data.climate.humidity}% (limit ${data.climate.humLimit}%)`);
+    $('alarm-detail').textContent = !live ? reachable ? 'Check the STM32 power and the three UART link wires.' : 'Reconnect to the STIMMY-LAB Wi-Fi network.' : alerts.length ? details.join(' · ')||'Climate limit reached.' : missingEcho.length ? 'No valid distance is available for the indicated zone.' : missingClimate ? 'Check the DHT11 connection before relying on environmental alerts.' : anyArmed ? 'Local sensor monitoring and configurable alarms are active.' : 'Live measurements continue with alarms disabled.';
     $('alarm-tag').textContent = !live ? 'OFFLINE' : alerts.length ? 'ALARM ON' : missingEcho.length ? 'CHECK ECHO' : missingClimate ? 'CHECK DHT' : anyArmed ? 'MONITORING' : 'DISARMED';
-    const nowAlarms = [...zones.map((_,i) => live && !!data.zones[i]?.alarm),climateAlert];
-    if (nowAlarms.some((alarming,i) => alarming && !priorAlarms[i])) chime();
-    priorAlarms = nowAlarms;
+    trackAlerts(data,live);renderPhoneAlarm();renderTest(data,live);
 
     zones.forEach((zone,i) => {
       const reading = data.zones?.[i] || {}, distance = live ? reading.distance : null;
@@ -174,7 +282,8 @@
     $('climate-arm').textContent = climate.armed ? 'Disable alerts' : 'Enable alerts';
     $('climate-arm').setAttribute('aria-pressed',String(!!climate.armed));
     for (const [action,id,value] of [['tempLimit','temp-limit',climate.tempLimit],['humLimit','hum-limit',climate.humLimit]]) {
-      const input=$(id); if (!dirty[action] && document.activeElement!==input && value!=null) input.value=value;
+      const input=$(id), slider=$(id==='temp-limit'?'temp-slider':'hum-slider');
+      if (!dirty[action] && document.activeElement!==input && document.activeElement!==slider && value!=null) {input.value=value;slider.value=value;}
       $(id==='temp-limit'?'temp-current':'hum-current').textContent=value==null?'—':`Current ${value}${id==='temp-limit'?'°C':'%'}`;
     }
     $('profile-active').textContent = data.profile == null ? 'Current mode: —' : `Current mode: ${profiles[data.profile] || 'Custom'}`;
@@ -210,7 +319,7 @@
   document.querySelectorAll('[data-key]').forEach(button=>{
     const key = button.dataset.key;
     let pressedAt = null, held = false;
-    if (key === 'A' || key === '#') {
+    if ('ABC#'.includes(key)) {
       button.addEventListener('pointerdown',()=>{pressedAt=performance.now();held=false;});
       button.addEventListener('pointerup',()=>{held=pressedAt!==null && performance.now()-pressedAt>=900;pressedAt=null;});
       button.addEventListener('pointercancel',()=>{pressedAt=null;held=false;});
@@ -221,9 +330,11 @@
   $('hold-a').addEventListener('click',()=>sendKey('A',true));
   $('replay-intro').addEventListener('click',()=>sendKey('#',true));
   $('show-screen').addEventListener('click',()=>command('screen','',Number($('screen-select').value)));
+  $('show-monitoring').addEventListener('click',()=>{$('screen-select').value='7';command('screen','',7);});
   document.querySelectorAll('.climate-form').forEach(form=>{
-    const input=form.querySelector('input'),action=form.dataset.action;
-    input.addEventListener('input',()=>dirty[action]=true);
+    const input=form.querySelector('input[type=number]'),slider=form.querySelector('input[type=range]'),action=form.dataset.action;
+    input.addEventListener('input',()=>{dirty[action]=true;if (input.validity.valid) slider.value=input.value;});
+    slider.addEventListener('input',()=>{dirty[action]=true;input.value=slider.value;});
     form.addEventListener('submit',event=>{event.preventDefault();if(input.reportValidity())command(action,'',Number(input.value));});
   });
 

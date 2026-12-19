@@ -20,14 +20,22 @@ enum StimmyField {
     F_PROFILE, F_CLIMATE_ARMED, F_TEMP_LIMIT, F_HUM_LIMIT, F_CLIMATE_ALARM,
     F_A_HITS, F_A_MIN, F_A_NEAR_SECONDS, F_B_HITS, F_B_MIN, F_B_NEAR_SECONDS,
     F_TEMP_MIN, F_TEMP_MAX, F_HUM_MIN, F_HUM_MAX,
+    F_TEMP_ALARM, F_HUM_ALARM, F_ALERT_SEQUENCE, F_ALERT_CAUSES,
+    F_TEST_ID, F_TEST_STATUS, F_TEST_SECONDS, F_TEST_CHECKS,
     F_TOTAL
 };
 
 enum StimmyCommand { CMD_THRESHOLD = 1, CMD_ARMED, CMD_COUNT_MODE, CMD_RESET_COUNTS,
     CMD_PROFILE, CMD_CLIMATE_ARMED, CMD_TEMP_LIMIT, CMD_HUM_LIMIT, CMD_RESET_STATS,
-    CMD_KEYPAD, CMD_SCREEN };
+    CMD_KEYPAD, CMD_SCREEN, CMD_SELF_TEST, CMD_TEST_PROBE };
 enum StimmyScreen { MODE_CPU, MODE_ENVIRONMENT, MODE_MOTION, MODE_ACTIVITY,
-    MODE_RPS, MODE_TTT, MODE_AQUARIUM, MODE_COUNT };
+    MODE_RPS, MODE_TTT, MODE_AQUARIUM, MODE_PROFILES, MODE_COUNT };
+enum StimmyAlarmCause { ALERT_ZONE_A = 1, ALERT_ZONE_B = 2, ALERT_TEMP = 4, ALERT_HUM = 8 };
+enum StimmyTestStatus { TEST_IDLE, TEST_RUNNING, TEST_COMPLETE, TEST_STOPPED };
+enum StimmyTestCheck { CHECK_SONAR_A = 1, CHECK_SONAR_B = 2, CHECK_DHT = 4,
+    CHECK_OLED_A = 8, CHECK_OLED_B = 16, CHECK_KEYPAD_A = 32,
+    CHECK_KEYPAD_B = 64, CHECK_UART_RX = 128 };
+#define STIMMY_TEST_SECONDS 20U
 #define STIMMY_KEY_HELD 0x100
 #define STIMMY_OLED_PAGES 8U
 #define STIMMY_OLED_WIDTH 128U
@@ -90,7 +98,7 @@ static inline bool stimmy_valid_key(int32_t value) {
     if (value < 0 || value > (STIMMY_KEY_HELD | 0xff)) return false;
     char key = (char)(value & 0xff);
     if (key == 0 || !strchr("0123456789ABCD*#", key)) return false;
-    return !(value & STIMMY_KEY_HELD) || key == 'A' || key == '#';
+    return !(value & STIMMY_KEY_HELD) || key == 'A' || key == 'B' || key == 'C' || key == '#';
 }
 
 /* Send one SSD1306 page at a time. Fixed-width hexadecimal keeps arbitrary

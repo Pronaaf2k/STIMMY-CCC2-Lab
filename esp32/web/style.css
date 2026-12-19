@@ -1,5 +1,27 @@
 :root{color-scheme:light;--paper:#edf2ef;--card:#fff;--ink:#142f32;--muted:#5b7170;--line:#d3e0d8;--green:#126c58;--green-bg:#e4f2e9;--blue:#216eae;--amber:#b56720;--red:#b73636;--red-bg:#ffeded;--nav:#142e30;--shadow:0 2px 5px #183b2d08,0 10px 26px #183b2d07;--radius:14px}
 
+.phone-alarm-heading{display:flex;align-items:center;justify-content:space-between;gap:14px}
+.phone-alarm-heading p{color:var(--muted);font-size:13px;margin-top:4px}
+.alarm-enable{background:var(--green);color:white;min-width:160px}
+.alarm-enable[aria-pressed=true]{background:var(--green-bg);color:var(--green);border-color:#a9cbb8}
+.phone-actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}
+.phone-actions button{font-size:13px}
+.tutorial-jump{display:inline-flex;align-items:center;justify-content:center;color:var(--green);font-size:13px;font-weight:650;padding:9px 12px}
+.alarm-notice{background:var(--red-bg);border:1px solid #eab6b6;color:#932d2d;padding:12px 14px;border-radius:8px;margin-top:14px}
+.alarm-notice.test{background:#fcf3df;border-color:#e5cd99;color:#835a1d}
+.alarm-notice p{font-size:13px;margin-top:3px}
+.test-panel{border-top:1px solid var(--line);margin-top:16px;padding-top:15px}
+.test-panel details{margin-top:13px}
+.test-panel summary,.tutorial-panel summary{cursor:pointer;color:var(--ink);font-size:14px;font-weight:650}
+.test-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-top:12px}
+.test-grid>div{padding:9px;background:#f3f7f4;border-radius:7px;min-width:0}
+.test-grid span,.test-grid strong{display:block;font-size:12px}.test-grid span{color:var(--muted)}.test-grid strong{margin-top:3px}
+.test-grid .check-pass{color:var(--green)}.test-grid .check-missing{color:var(--amber)}
+.climate-form .limit-slider{display:block;width:100%;accent-color:var(--green);min-height:28px;margin:5px 0}
+.slider-ends{display:flex;justify-content:space-between;font-size:11px;color:var(--muted);margin-bottom:10px}
+.tutorial-panel details{border-bottom:1px solid var(--line);padding:12px 0}.tutorial-panel details:first-child{padding-top:0}.tutorial-panel details:last-child{border-bottom:0;padding-bottom:0}.tutorial-panel p{font-size:14px;color:var(--muted);margin-top:9px;max-width:95ch}
+@media(max-width:700px){.phone-alarm-heading{align-items:stretch;flex-direction:column;gap:10px}.phone-actions button{flex:1}.test-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+
 .remote-panel{display:grid;grid-template-columns:minmax(0,1.65fr) minmax(260px,1fr);gap:24px;align-items:start}
 .oled-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
 .oled-unit{min-width:0}

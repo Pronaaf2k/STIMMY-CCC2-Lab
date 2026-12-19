@@ -73,6 +73,8 @@ The direct build commands produce build outputs in `.pio`; `setup.ps1` also refr
 
 ## Continuing the project
 
+As of the December 19, 2026 build, both firmware projects compiled with the new remote OLED/keypad features, and the STM32 HEX was uploaded with verification. The ESP32 firmware image was rebuilt; on the original Windows laptop, USB transfer retries were still in progress. On a new laptop, first check the actual COM port, cable, bootloader entry, and upload result, then test the live UART link and remote controls on the device. The physical upload status can vary by device and is separate from the supplied firmware files.
+
 Possible follow-up work includes hardware commissioning on another laptop, documenting issues with individual boards, improving the dashboard or offline simulator, adding monitoring profiles, extending supported sensors, refining keypad calibration, and maintaining the report. These are optional directions for future requests. For any proposed hardware change, check the pin map, voltage levels, available GPIO, actual equipment and course constraints. For new protocol fields or commands, update both boards and the dashboard together and test the acknowledgements and invalid/offline cases.
 
 Keep the guide, source, firmware builds and README aligned when behavior, pin assignments, or installation steps change. Do not commit `.tools`, `.pio`, browser caches, machine-specific paths, or duplicate generated project ZIPs. The student roster and report contain group details. This project is intended for the owner's private repository.

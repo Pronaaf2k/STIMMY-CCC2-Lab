@@ -5,6 +5,7 @@
   const number = value => value == null ? '—' : String(value);
   const colors = { a:'#126c58', b:'#216eae', temp:'#b56720', humidity:'#216eae' };
   let state = null, samples = [], requestPending = false, ownCommand = null;
+  let keypadZone = 'A';
   let audio = null, soundEnabled = false, priorAlarms = [false, false, false], lastEventKey = '';
   const dirty = { A:false, B:false, tempLimit:false, humLimit:false };
   const profiles = ['Custom','Perimeter security','Parking assistant','Desk posture','Doorway traffic','Storage occupancy','Climate monitor','Range / level gauge'];
@@ -27,9 +28,11 @@
   }
 
   function feedback(text, kind = '') {
-    const node = $('control-feedback');
-    node.textContent = text;
-    node.className = kind ? `feedback-${kind}` : '';
+    for (const id of ['control-feedback', 'keypad-feedback']) {
+      const node = $(id);
+      node.textContent = text;
+      node.className = kind ? `feedback-${kind}` : '';
+    }
   }
 
   function controls() {
@@ -44,6 +47,7 @@
     $('reset-stats').disabled = disabled;
     $('climate-arm').disabled = disabled;
     document.querySelectorAll('[data-profile]').forEach(button=>button.disabled=disabled);
+    document.querySelectorAll('[data-key], #show-screen, #replay-intro, #hold-a').forEach(button=>button.disabled=disabled);
   }
 
   function finishCommand() {
@@ -196,6 +200,27 @@
   $('reset-stats').addEventListener('click', () => command('resetStats','',0));
   $('climate-arm').addEventListener('click',()=>command('climateArmed','',state.climate.armed?0:1));
   document.querySelectorAll('[data-profile]').forEach(button=>button.addEventListener('click',()=>command('profile','',Number(button.dataset.profile))));
+  document.querySelectorAll('[data-keypad-zone]').forEach(button=>button.addEventListener('click',()=>{
+    keypadZone = button.dataset.keypadZone;
+    document.querySelectorAll('[data-keypad-zone]').forEach(zone=>zone.setAttribute('aria-pressed',String(zone.dataset.keypadZone===keypadZone)));
+  }));
+  function sendKey(key, held = false) {
+    command('keypad', keypadZone, key.charCodeAt(0) | (held ? 0x100 : 0));
+  }
+  document.querySelectorAll('[data-key]').forEach(button=>{
+    const key = button.dataset.key;
+    let pressedAt = null, held = false;
+    if (key === 'A' || key === '#') {
+      button.addEventListener('pointerdown',()=>{pressedAt=performance.now();held=false;});
+      button.addEventListener('pointerup',()=>{held=pressedAt!==null && performance.now()-pressedAt>=900;pressedAt=null;});
+      button.addEventListener('pointercancel',()=>{pressedAt=null;held=false;});
+      button.addEventListener('contextmenu',event=>event.preventDefault());
+    }
+    button.addEventListener('click',event=>{sendKey(key,event.detail!==0 && held);held=false;pressedAt=null;});
+  });
+  $('hold-a').addEventListener('click',()=>sendKey('A',true));
+  $('replay-intro').addEventListener('click',()=>sendKey('#',true));
+  $('show-screen').addEventListener('click',()=>command('screen','',Number($('screen-select').value)));
   document.querySelectorAll('.climate-form').forEach(form=>{
     const input=form.querySelector('input'),action=form.dataset.action;
     input.addEventListener('input',()=>dirty[action]=true);
@@ -255,6 +280,33 @@
   if (window.ResizeObserver) new ResizeObserver(drawCharts).observe($('chart-distance').parentElement);
   else window.addEventListener('resize',drawCharts);
 
+  function renderOled(screens = []) {
+    zones.forEach((zone,index)=>{
+      const screen = screens[index];
+      const canvas = $(`oled-${zone}`), context = canvas.getContext('2d');
+      const valid = typeof screen?.pixels === 'string' && /^[0-9A-F]{2048}$/i.test(screen.pixels);
+      const empty = $(`oled-empty-${zone}`);
+      empty.hidden = valid;
+      $(`oled-status-${zone}`).textContent = valid ? (screen.present ? 'Live' : 'Virtual preview') : 'Waiting';
+      if (!valid) { context.clearRect(0,0,128,64); return; }
+      const image = context.createImageData(128,64);
+      for (let page=0;page<8;page++) {
+        for (let x=0;x<128;x++) {
+          const offset=(page*128+x)*2;
+          const byte=parseInt(screen.pixels.slice(offset,offset+2),16);
+          for (let bit=0;bit<8;bit++) {
+            const pixel=((page*8+bit)*128+x)*4, lit=(byte & (1<<bit))!==0;
+            image.data[pixel]=lit?173:7;
+            image.data[pixel+1]=lit?238:19;
+            image.data[pixel+2]=lit?255:19;
+            image.data[pixel+3]=255;
+          }
+        }
+      }
+      context.putImageData(image,0,0);
+    });
+  }
+
   function renderEvents(events) {
     const key = `${events[0]?.id || 0}:${events.length}`;
     if (key === lastEventKey) return;
@@ -289,5 +341,10 @@
     catch (_) { /* Keep the existing session history visible during a disconnection. */ }
     setTimeout(pollHistory,1800);
   }
-  drawCharts(); pollState(); pollHistory();
+  async function pollOled(){
+    try { const data=await fetchJSON('/api/oled');renderOled(data.screens); }
+    catch (_) { renderOled(); }
+    setTimeout(pollOled,550);
+  }
+  drawCharts(); pollState(); pollHistory(); pollOled();
 })();

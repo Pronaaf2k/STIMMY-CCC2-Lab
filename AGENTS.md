@@ -26,9 +26,9 @@ The STM32 firmware owns all sensor measurements, thresholds, alarms, and keypad/
 ## Implemented functionality
 
 - Two HC-SR04 ultrasonic zones with independent thresholds, arming, alerts, hysteresis, and motion estimates. DHT11 temperature/humidity readings, configurable environmental limits and monitoring profiles.
-- Two SSD1306 I2C OLEDs, hardware I2C at 40 kHz with software I2C recovery, one-display fallback, startup splash, CPU/environment/motion/activity screens, Group 1 roster, rock-paper-scissors, tic-tac-toe and manually selected aquarium. Two independently scoped 4x4 keypads and optional servo on PA9.
-- STM32-to-ESP32 serial telemetry, CRC-16/CCITT-FALSE at 115200 baud, DMA receive on STM32; commands have IDs and acknowledgements. STM32 owns the applied state.
-- ESP32 local access point `STIMMY-LAB` and dashboard at `http://192.168.4.1/`. The API serves `/api/state` and `/api/history` and accepts POST `/api/command`. Dashboard includes live distances, climate and dew point, profiles, charts and session statistics, alerts, browser chime, CSV export, activity log, calibrated range/level gauge and optional sequential doorway counts.
+- Two SSD1306 I2C OLEDs, hardware I2C at 40 kHz with software I2C recovery, one-display fallback, animated/replayable startup greeting, CPU/environment/motion/activity screens, Group 1 roster, rock-paper-scissors, tic-tac-toe and manually selected aquarium. Two independently scoped 4x4 keypads and optional servo on PA9.
+- STM32-to-ESP32 serial telemetry, CRC-16/CCITT-FALSE at 115200 baud, DMA receive on STM32, and OLED-rendered pixel pages. Commands have IDs and acknowledgements. STM32 owns applied state and keypad/display behavior, including remote screen changes, key taps and A or # holds.
+- ESP32 local access point `STIMMY-LAB` and dashboard at `http://192.168.4.1/`. The API serves `/api/state`, `/api/history` and `/api/oled` and accepts POST `/api/command`. Dashboard includes a remote 4x4 keypad for either zone, live OLED buffer mirroring (virtual preview if a physical display is absent), direct screen selection, greeting replay, live distances, climate and dew point, profiles, charts and session statistics, alerts, browser chime, CSV export, activity log, calibrated range/level gauge and optional sequential doorway counts.
 - Offline HTML wiring guide and simulator, generated wiring and breadboard diagrams, report, and precompiled firmware images. Previous builds produced the supplied firmware; the current physical configuration must be checked on actual boards.
 
 ## Hardware decisions to retain
@@ -60,6 +60,16 @@ From PowerShell in the repository root, use `powershell.exe -NoProfile -Executio
 | Flash ESP32 via USB | `-Action FlashESP32 -EspPort COM5` (substitute the actual port) |
 
 Open `index.html` in a browser to exercise the offline guide. For dashboard-only UI work, inspect `esp32/web/`; live API behavior requires the ESP32 or a test fixture. Rebuild ESP32 after changing its web assets. Rebuild both firmware targets after modifying the shared protocol and keep their generated firmware images consistent with source. For physical verification, use the demonstration checklist in the offline guide. Do not report real measurements or successful uploads unless they were actually observed.
+
+For a cloud or other non-Windows development environment, use Python 3.9–3.13 and PlatformIO directly to compile the targets. For example:
+
+```bash
+python -m pip install platformio==6.1.19
+python -m platformio run -e bluepill
+python -m platformio run -d esp32 -e esp32dev
+```
+
+The direct build commands produce build outputs in `.pio`; `setup.ps1` also refreshes the portable firmware images and prepares local Windows upload tooling. Hardware upload and sensor commissioning require a local environment attached to the boards.
 
 ## Continuing the project
 
